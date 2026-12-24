@@ -6,5 +6,5 @@ window.TATASURAT_CONFIG = {
   JUDUL: "Manajemen Tata Persuratan",
   SUBJUDUL: "Surat masuk, surat keluar, distribusi surat, dan arsip Surat Keputusan UIN Ar-Raniry Banda Aceh",
   LINK_AGENDA: "https://agendaumum07.vercel.app/",
-  LINK_DRIVE_SK: "https://drive.google.com/drive/folders/1Gtr5bdmm9iILq6aek7SeWs217F9Lxgrr"
+  LINK_DRIVE_SK: "https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY"
 };

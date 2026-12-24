@@ -32,8 +32,11 @@
  * ====================================================================== */
 
 // Nilai bawaan ID sumber data (boleh ditimpa lewat Script Properties).
-var DEFAULT_SPREADSHEET_ID = '10iBNGfWFqk2sFOflB1xV_9ySaeYqC2ZSlYchBqDaz7M';
-var DEFAULT_DRIVE_FOLDER_ID = '1Gtr5bdmm9iILq6aek7SeWs217F9Lxgrr';
+// Database pusat TataSurat portabel: spreadsheet "Tata surat 2027".
+var DEFAULT_SPREADSHEET_ID = '1mCyphMWJC4f5wMEbn8VWZeHXLK9A70PSScTI52v3EHs';
+// Folder Drive pusat file TataSurat portabel: "Tata surat 2027"
+// (PDF SK, foto surat distribusi, lampiran).
+var DEFAULT_DRIVE_FOLDER_ID = '1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY';
 var DEFAULT_DISTRIBUSI_SPREADSHEET_ID = '1BzgDHRRa-N_OY-Dv_EfF7lfsVHNaN4h8jj7UWiM3B-s';
 
 // Sumber sinkronisasi Base44.
@@ -43,21 +46,11 @@ var BASE44_SK_APP_URL = 'https://arsipsk2026.base44.app';
 // Entitas SK sudah terverifikasi dari versi Muse TataSurat.
 var BASE44_SK_ENTITY = 'SK_Archive';
 
-/**
- * PENTING — nama entitas surat di Base44 BELUM terverifikasi.
- * Isi salah satu pola di bawah setelah mengecek aplikasi sumbernya
- * (buka https://agendasurat2026.base44.app/ , buka DevTools > Network,
- * cari permintaan ke /api/entities/<NamaEntitas>):
- *   - Bila surat masuk & keluar satu entitas (ada field jenis/tipe):
- *       isi BASE44_SURAT_ENTITY saja.
- *   - Bila entitasnya terpisah:
- *       isi BASE44_SURAT_ENTITY_MASUK dan/atau BASE44_SURAT_ENTITY_KELUAR.
- * Selama ketiganya kosong, sinkronSuratBase44() hanya mencatat log dan
- * status "belum dikonfigurasi", tidak mengimpor apa pun.
- */
+// Entitas surat terverifikasi 2026-12-24 dari API publik agendasurat2026:
+// SuratMasuk dan SuratKeluar adalah entitas terpisah.
 var BASE44_SURAT_ENTITY = '';
-var BASE44_SURAT_ENTITY_MASUK = '';
-var BASE44_SURAT_ENTITY_KELUAR = '';
+var BASE44_SURAT_ENTITY_MASUK = 'SuratMasuk';
+var BASE44_SURAT_ENTITY_KELUAR = 'SuratKeluar';
 
 // Tab pada spreadsheet distribusi sumber.
 var DISTRIBUSI_TAB = 'Distribusi';
@@ -1005,6 +998,20 @@ function pick_(obj, aliases) {
   return '';
 }
 
+function kapitalAwal_(v) {
+  v = String(v || '').trim().toLowerCase();
+  return v ? v.charAt(0).toUpperCase() + v.slice(1) : '';
+}
+
+function statusSuratMasuk_(item) {
+  if (pick_(item, ['status_arsip']) === 'diarsipkan') return 'Diarsipkan';
+  var d = pick_(item, ['status_distribusi', 'status']);
+  if (d === 'sudah_didistribusi') return 'Selesai';
+  if (d === 'sedang_diproses') return 'Diproses';
+  if (d === 'belum_didistribusi') return 'Diterima';
+  return d || 'Diterima';
+}
+
 function mapSuratMasukBase44_(item) {
   return {
     nomorSurat: pick_(item, ['nomorSurat', 'nomor_surat', 'nomor', 'no_surat', 'noSurat']),
@@ -1012,10 +1019,10 @@ function mapSuratMasukBase44_(item) {
     tanggalTerima: pick_(item, ['tanggalTerima', 'tanggal_terima', 'tgl_terima']),
     pengirim: pick_(item, ['pengirim', 'dari', 'instansi_pengirim', 'asal']),
     perihal: pick_(item, ['perihal', 'judul', 'isi_ringkas', 'isiRingkas']),
-    ditujukan: pick_(item, ['ditujukan', 'kepada', 'tujuan', 'disposisi']),
-    status: pick_(item, ['status']),
-    sifat: pick_(item, ['sifat', 'klasifikasi']),
-    lampiranUrl: pick_(item, ['lampiranUrl', 'lampiran_url', 'file_url', 'url_lampiran', 'lampiran'])
+    ditujukan: pick_(item, ['ditujukan_kepada', 'ditujukan', 'kepada', 'tujuan', 'disposisi']),
+    status: statusSuratMasuk_(item),
+    sifat: kapitalAwal_(pick_(item, ['sifat', 'klasifikasi'])) || 'Biasa',
+    lampiranUrl: pick_(item, ['file_surat', 'lampiranUrl', 'lampiran_url', 'file_url', 'url_lampiran', 'lampiran'])
   };
 }
 
@@ -1026,9 +1033,10 @@ function mapSuratKeluarBase44_(item) {
     tanggalKirim: pick_(item, ['tanggalKirim', 'tanggal_kirim', 'tgl_kirim']),
     tujuan: pick_(item, ['tujuan', 'kepada', 'ditujukan', 'instansi_tujuan']),
     perihal: pick_(item, ['perihal', 'judul', 'isi_ringkas', 'isiRingkas']),
-    status: pick_(item, ['status']),
-    sifat: pick_(item, ['sifat', 'klasifikasi']),
-    lampiranUrl: pick_(item, ['lampiranUrl', 'lampiran_url', 'file_url', 'url_lampiran', 'lampiran'])
+    status: pick_(item, ['status_arsip']) === 'diarsipkan'
+      ? 'Diarsipkan' : (pick_(item, ['status']) || 'Terkirim'),
+    sifat: kapitalAwal_(pick_(item, ['sifat', 'klasifikasi'])) || 'Biasa',
+    lampiranUrl: pick_(item, ['file_surat', 'lampiranUrl', 'lampiran_url', 'file_url', 'url_lampiran', 'lampiran'])
   };
 }
 
@@ -1100,7 +1108,7 @@ function sinkronSuratBase44() {
 
 /**
  * Sinkron arsip SK dari Base44 arsipsk2026, entitas SK_Archive
- * (sudah terverifikasi dari versi Muse). Dedupe berdasarkan nomorSk.
+ * (sudah terverifikasi dari versi Muse). Dedupe nomor+tanggal+PDF.
  */
 function sinkronSkBase44() {
   try {
@@ -1109,16 +1117,20 @@ function sinkronSkBase44() {
       return {
         nomorSk: pick_(item, ['nomorSk', 'nomor_sk', 'nomor', 'no_sk']),
         tanggalSk: pick_(item, ['tanggalSk', 'tanggal_sk', 'tanggal']),
-        judul: pick_(item, ['judul', 'title', 'nama', 'perihal']),
+        judul: pick_(item, ['judul_sk', 'judul', 'title', 'nama', 'perihal']),
         kategori: pick_(item, ['kategori', 'category', 'jenis']),
         pdfUrl: pick_(item, ['pdfUrl', 'pdf_url', 'file_url', 'url_pdf',
           'lampiran_url', 'url'])
       };
     }).filter(function (r) { return r.nomorSk || r.judul; });
 
+    // Nomor SK bisa berulang untuk SK berbeda, jadi kunci dedupe memakai
+    // nomor + tanggal + URL PDF agar tidak ada SK yang tertimpa.
     var hasil = upsertMany_('arsip_sk', records, function (r) {
       var nomor = String(r.nomorSk || '').trim().toLowerCase();
-      return nomor || (r.judul ? 'judul|' + r.judul.toLowerCase() : '');
+      if (!nomor && !r.judul) return '';
+      return nomor + '|' + normalizeDate_(r.tanggalSk || '') + '|' +
+        String(r.pdfUrl || r.judul || '').toLowerCase();
     });
     var keterangan = 'Arsip SK: ' + hasil.baru + ' baru, ' +
       hasil.diperbarui + ' diperbarui dari ' + records.length + ' SK sumber.';
@@ -1186,15 +1198,15 @@ function pickSource_(row, aliases) {
 var SRC = {
   nomorSurat: ['nomorsurat', 'nosurat', 'nomor', 'no'],
   tanggalSurat: ['tanggalsurat', 'tanggal', 'tglsurat'],
-  tanggalDistribusi: ['tanggaldistribusi', 'tanggal', 'tgldistribusi'],
+  tanggalDistribusi: ['tanggaldistribusi', 'tanggalterima', 'tanggal', 'tgldistribusi'],
   perihal: ['perihal', 'judulsurat', 'judul', 'isirringkas', 'isiringkas'],
   judulSurat: ['judulsurat', 'judul', 'perihal'],
   fotoUrl: ['fotourl', 'urlfoto', 'foto', 'linkfoto', 'lampiranurl',
     'urllampiran', 'lampiran', 'buktifoto'],
   namaPenerima: ['namapenerima', 'penerima', 'nama'],
   jabatan: ['jabatan'],
-  instansiPenerima: ['instansipenerima', 'instansi', 'unit', 'fakultasunit'],
-  petugasPengirim: ['petugaspengirim', 'petugas', 'pengirim'],
+  instansiPenerima: ['instansipenerima', 'unitpenerima', 'instansi', 'unit', 'fakultasunit'],
+  petugasPengirim: ['petugaspengirim', 'petugas', 'pembuat', 'pengirim'],
   status: ['status', 'statusdistribusi'],
   catatan: ['catatan', 'keterangan']
 };
@@ -1214,12 +1226,21 @@ function sinkronDistribusiSheet() {
     var distribusiRows = readSourceSheet_(source, DISTRIBUSI_TAB);
 
     var fotoByNomor = {};
+    var judulByNomor = {};
+    var pembuatByNomor = {};
     var masterRecords = [];
     masterRows.forEach(function (row) {
       var nomor = pickSource_(row, SRC.nomorSurat);
       var foto = pickSource_(row, SRC.fotoUrl);
       if (nomor && foto && !fotoByNomor[nomor.toLowerCase()]) {
         fotoByNomor[nomor.toLowerCase()] = foto;
+      }
+      if (nomor && !judulByNomor[nomor.toLowerCase()]) {
+        judulByNomor[nomor.toLowerCase()] = pickSource_(row, SRC.perihal);
+      }
+      if (nomor && !pembuatByNomor[nomor.toLowerCase()]) {
+        pembuatByNomor[nomor.toLowerCase()] =
+          pickSource_(row, SRC.petugasPengirim);
       }
       if (!nomor) return;
       masterRecords.push({
@@ -1252,13 +1273,16 @@ function sinkronDistribusiSheet() {
       distribusiRecords.push({
         suratDistribusiId: idByNomor[nomor.toLowerCase()] || '',
         nomorSurat: nomor,
-        judulSurat: pickSource_(row, SRC.judulSurat),
+        judulSurat: pickSource_(row, SRC.judulSurat) ||
+          judulByNomor[nomor.toLowerCase()] || '',
         tanggal: pickSource_(row, SRC.tanggalDistribusi),
         namaPenerima: namaPenerima,
         jabatan: pickSource_(row, SRC.jabatan),
         instansiPenerima: pickSource_(row, SRC.instansiPenerima),
-        petugasPengirim: pickSource_(row, SRC.petugasPengirim),
-        status: pickSource_(row, SRC.status),
+        petugasPengirim: pickSource_(row, SRC.petugasPengirim) ||
+          pembuatByNomor[nomor.toLowerCase()] || 'Irfani',
+        status: pickSource_(row, SRC.status) ||
+          (pickSource_(row, SRC.tanggalDistribusi) ? 'Diterima' : 'Terkirim'),
         lampiranUrl: foto
       });
     });
@@ -1268,7 +1292,9 @@ function sinkronDistribusiSheet() {
         var nomor = String(r.nomorSurat || '').trim().toLowerCase();
         var penerima = String(r.namaPenerima || '').trim().toLowerCase();
         if (!nomor && !penerima) return '';
-        return nomor + '|' + normalizeDate_(r.tanggal || '') + '|' + penerima;
+        return nomor + '|' + normalizeDate_(r.tanggal || '') + '|' + penerima +
+          '|' + String(r.instansiPenerima || '').trim().toLowerCase() +
+          '|' + String(r.jabatan || '').trim().toLowerCase();
       });
 
     var keterangan = 'Surat distribusi: ' + hasilMaster.baru + ' baru, ' +

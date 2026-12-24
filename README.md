@@ -205,8 +205,8 @@ Cara manual (tanpa install apa pun):
    | `PASS_ADMIN_DISTRIBUSI` | wajib | Kata sandi Admin Distribusi Surat |
    | `PASS_ADMIN_SK` | wajib | Kata sandi Admin Arsip SK |
    | `SESSION_SECRET` | opsional | Rahasia penanda tangan token; bila kosong dibuat otomatis dan disimpan saat login pertama |
-   | `SPREADSHEET_ID` | opsional | ID spreadsheet database; kosong = memakai spreadsheet surat yang sudah terhubung |
-   | `DRIVE_FOLDER_ID` | opsional | ID folder Drive untuk file SK/foto; kosong = memakai folder SK yang sudah terhubung |
+   | `SPREADSHEET_ID` | opsional | ID spreadsheet database; kosong = memakai spreadsheet database pusat "Tata surat 2027" (https://docs.google.com/spreadsheets/d/1mCyphMWJC4f5wMEbn8VWZeHXLK9A70PSScTI52v3EHs/edit) |
+   | `DRIVE_FOLDER_ID` | opsional | ID folder Drive untuk file SK/foto; kosong = memakai folder Drive pusat "Tata surat 2027" (https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY) |
    | `DISTRIBUSI_SPREADSHEET_ID` | opsional | ID spreadsheet distribusi sumber; kosong = memakai spreadsheet "E DISTRIBUSI SURAT 2026 OK" yang sudah terhubung |
 
    Kata sandi **tidak punya nilai bawaan** di kode: peran yang kata sandinya
@@ -320,21 +320,11 @@ Disarankan menjalankan ketiga fungsi sinkronisasi **sekali manual** setelah
 `setup()` untuk mengisi data awal dan memastikan tidak ada error, sebelum
 mengandalkan trigger.
 
-> **Perlu dicek sekali oleh pengelola — nama entitas surat di Base44.**
-> Entitas SK (`SK_Archive`) sudah terverifikasi dari versi Muse TataSurat,
-> tetapi nama entitas surat di aplikasi agendasurat2026 **belum terverifikasi**
-> saat backend ini ditulis, jadi tidak dikarang di kode. Cara mengeceknya:
-> buka https://agendasurat2026.base44.app/, buka DevTools browser
-> (F12) → tab **Network**, muat ulang halaman, cari permintaan ke
-> `/api/entities/<NamaEntitas>`. Lalu isi konstanta di bagian atas
-> `Code.gs`: `BASE44_SURAT_ENTITY` bila surat masuk/keluar satu entitas
-> (dibedakan field jenis/tipe), atau `BASE44_SURAT_ENTITY_MASUK` /
-> `BASE44_SURAT_ENTITY_KELUAR` bila entitasnya terpisah. Deploy versi baru
-> (langkah 1, catatan penting), lalu jalankan `sinkronSuratBase44()` manual
-> sekali dan periksa Execution log + sheet Surat Masuk/Keluar.
-> Selama konstanta itu kosong, sinkronisasi surat hanya mencatat status
-> "Belum dikonfigurasi" dan tidak mengimpor apa pun — data surat tetap bisa
-> diinput manual lewat dashboard.
+> **Nama entitas surat di Base44 sudah terverifikasi** (2026-12-24):
+> `SuratMasuk` dan `SuratKeluar` adalah entitas terpisah di
+> agendasurat2026, dan konstanta `BASE44_SURAT_ENTITY_MASUK` /
+> `BASE44_SURAT_ENTITY_KELUAR` di `Code.gs` sudah terisi. Jadi
+> `sinkronSuratBase44()` langsung bisa dijalankan.
 
 ### 6. Keamanan kata sandi & akses
 
@@ -379,8 +369,8 @@ perbedaan yang perlu diketahui:
 - **Sinkronisasi bergantung pada sumber eksternal.** Bila aplikasi Base44
   sumber berubah nama entitas/field atau spreadsheet distribusi berubah nama
   tab/kolom, sinkronisasi terkait akan gagal dan mencatatnya di status —
-  perlu penyesuaian konstanta/alias di `Code.gs`. Nama entitas surat Base44
-  khususnya masih perlu diverifikasi sekali (lihat langkah 5).
+  perlu penyesuaian konstanta/alias di `Code.gs`. Nama entitas surat Base44 (`SuratMasuk`/`SuratKeluar`) sudah
+  terverifikasi dan terisi di kode.
 - **Upload file** dibatasi ±10 MB per file oleh jalur base64; PDF SK besar
   perlu dikompres dulu atau diunggah manual ke folder Drive lalu URL-nya
   ditempel di dashboard.
@@ -411,6 +401,6 @@ perbedaan yang perlu diketahui:
 - [ ] Repo ter-push ke GitHub (tanpa kata sandi, tanpa `.clasp.json` asli)
 - [ ] Vercel terhubung ke repo, URL publik membuka halaman TataSurat
 - [ ] Login kelima peran dicoba; hak tulis tiap peran sesuai tabel
-- [ ] Nama entitas surat Base44 terverifikasi & konstanta terisi
+- [x] Nama entitas surat Base44 terverifikasi & konstanta terisi
 - [ ] Ketiga sinkronisasi dijalankan manual sekali, hasil & status dicek
 - [ ] `buatTriggerHarian()` dijalankan untuk jadwal 06.00-an WIB
