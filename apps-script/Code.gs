@@ -841,7 +841,7 @@ function publicData_(payload) {
   data.suratKeluar = pickFields_(data.suratKeluar,
     ['nomorSurat', 'tanggalSurat', 'tanggalKirim', 'tujuan', 'perihal', 'status', 'sifat', 'lampiranUrl']);
   data.distribusi = pickFields_(data.distribusi,
-    ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'instansiPenerima', 'status']);
+    ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'jabatan', 'instansiPenerima', 'status', 'lampiranUrl']);
   data.arsipSk = pickFields_(data.arsipSk,
     ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'pdfUrl']);
   data.pengumuman = pickFields_(data.pengumuman, ['judul', 'isi', 'tanggal']);
