@@ -96,6 +96,7 @@ function toast(msg, isError) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
 }
 function openModal(title, bodyHtml, footHtml, wide) {
+  if (!String(title || "").trim() && !String(bodyHtml || "").trim()) return;
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = bodyHtml;
   $("#modalFoot").innerHTML = footHtml || '<button type="button" class="btn btn-outline" data-close-modal>Tutup</button>';
