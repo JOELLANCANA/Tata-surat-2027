@@ -3,7 +3,7 @@ window.TATASURAT_CONFIG = {
   // Kosong = Mode Demo (data contoh di localStorage).
   API_URL: "https://script.google.com/macros/s/AKfycbzvgChjClC7QL3VqrY0eRDU__jQMC9MkOskkjyfAYLVqGklGQC7lPIciZrGMXM0dNoU/exec",
   NAMA_INSTANSI: "UIN Ar-Raniry Banda Aceh",
-  JUDUL: "Manajemen Tata Persuratan",
+  JUDUL: "Manajemen Tata Persuratan dan Agenda Kegiatan",
   SUBJUDUL: "Surat masuk, surat keluar, distribusi surat, dan arsip Surat Keputusan UIN Ar-Raniry Banda Aceh",
   LINK_AGENDA: "https://agendaumum07.vercel.app/",
   LINK_DRIVE_SK: "https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY"

@@ -254,21 +254,21 @@ const ICONS = {
   galeri: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   login: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg>',
-  distribusi: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></svg>',
+  distribusi: '<svg viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7z"/><circle cx="6.5" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg>',
   ringkasan: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
   penerima: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.8-5 6.5-5s5.5 1.5 6.5 5M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.3c1.6.7 2.7 2.2 3.2 4.7"/></svg>',
   pengaturan: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>'
 };
 function renderQuick() {
   const items = [
-    ["masuk", "Surat Masuk", "Riwayat bulan ini", "#riwayat", "masuk"],
-    ["keluar", "Surat Keluar", "Riwayat bulan ini", "#riwayat", "keluar"],
-    ["galeri", "Galeri Surat", "Per bulan", "#galeri", ""],
-    ["sk", "Arsip SK", "Cari & buka PDF", "#arsip-sk", ""],
-    ["pengumuman", "Pengumuman", "Info terbaru", "#pengumuman", ""],
-    ["agenda", "Agenda", "Kalender kegiatan", "#agenda", ""],
-    ["info", "Informasi", "Tentang layanan", "#informasi", ""],
-    ["login", "Login Admin", "Masuk dashboard", "", "login"]
+    ["masuk", "Surat Masuk", "", "#riwayat", "masuk"],
+    ["keluar", "Surat Keluar", "", "#riwayat", "keluar"],
+    ["galeri", "Galeri Surat", "", "#galeri", ""],
+    ["distribusi", "Distribusi", "", "#distribusi-publik", ""],
+    ["sk", "Arsip SK", "", "#arsip-sk", ""],
+    ["pengumuman", "Pengumuman", "", "#pengumuman", ""],
+    ["agenda", "Agenda", "", "", "agenda"],
+    ["login", "Login Admin", "", "", "login"]
   ];
   $("#quickGrid").innerHTML = items.map(i =>
     '<button type="button" class="quick" data-quick="' + esc(i[4] || i[3]) + '" data-target="' + esc(i[3]) + '">' + ICONS[i[0]] + "<span>" + esc(i[1]) + "</span></button>"
@@ -276,13 +276,14 @@ function renderQuick() {
   $$("#quickGrid .quick").forEach(b => b.addEventListener("click", () => {
     const q = b.dataset.quick;
     if (q === "login") return showLogin();
+    if (q === "agenda") return window.open(CFG.LINK_AGENDA || "#agenda", "_blank", "noopener");
     if (q === "masuk" || q === "keluar") setRiwayatTab(q);
     const el = $(b.dataset.target); if (el) el.scrollIntoView({ behavior: "smooth" });
   }));
 }
 function statCards(s) {
   s = s || {};
-  const defs = [["suratMasuk", "Surat Masuk"], ["suratKeluar", "Surat Keluar"], ["distribusi", "Distribusi"], ["sk", "Arsip SK"]];
+  const defs = [["suratMasuk", "Surat Masuk"], ["suratKeluar", "Surat Keluar"], ["distribusi", "Distribusi"]];
   return defs.map(d => '<div class="stat"><b>' + esc(s[d[0]] == null ? "—" : Number(s[d[0]]).toLocaleString("id-ID")) + "</b><span>" + d[1] + "</span></div>").join("");
 }
 function badgeStatus(v) {
@@ -355,13 +356,16 @@ function renderGaleri() {
   const el = $("#galeriGrid"); if (!el) return;
   const tahun = new Date().getFullYear();
   const bulanAktif = $("#riwayatBulan").value || bulanIni();
-  el.innerHTML = NAMA_BULAN.map((nama, i) => {
+  const tampil = state.galeriSemua ? NAMA_BULAN : NAMA_BULAN.slice(0, 6);
+  el.innerHTML = tampil.map((nama, i) => {
     const ym = tahun + "-" + String(i + 1).padStart(2, "0");
     const aktif = ym === bulanAktif;
     let info = "Lihat riwayat";
     if (aktif && state.publik) info = ((state.publik.suratMasuk || []).length) + " masuk · " + ((state.publik.suratKeluar || []).length) + " keluar";
     return '<button type="button" class="galeri-card' + (aktif ? " active" : "") + '" data-galeri="' + ym + '"><strong>' + nama + '</strong><span>' + tahun + '</span><small>' + esc(info) + "</small></button>";
   }).join("");
+  el.innerHTML += '<button type="button" class="galeri-card galeri-toggle" id="galeriToggle"><strong>' + (state.galeriSemua ? "Tampilkan 6 bulan" : "Lihat semua 12 bulan") + "</strong></button>";
+  const gt = $("#galeriToggle"); if (gt) gt.addEventListener("click", () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); });
   $$("#galeriGrid [data-galeri]").forEach(b => b.addEventListener("click", () => {
     $("#riwayatBulan").value = b.dataset.galeri;
     loadPublik();
@@ -407,9 +411,9 @@ async function loadPublik() {
     /* Pengaturan bawaan backend menaruh "TataSurat" sebagai judul dan
        "Manajemen Tata Persuratan ..." sebagai subjudul; tampilan asli
        TataSurat memakai judul besar "Manajemen Tata Persuratan". */
-    const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan");
+    const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan");
     $("#heroJudul").textContent = judulTampil;
-    $("#brandJudul").textContent = "TataSurat";
+    $("#brandJudul").textContent = "Manajemen Tata Persuratan dan Agenda";
     document.title = "TataSurat — " + judulTampil + " " + NAMA_INSTANSI;
     $("#heroSubjudul").textContent = (peng.subjudul && !/^Manajemen Tata Persuratan/.test(peng.subjudul)) ? peng.subjudul : (CFG.SUBJUDUL || peng.subjudul || "");
     $("#heroStats").innerHTML = statCards(data.statistik);
@@ -457,9 +461,11 @@ function renderCalendar() {
   }));
 }
 /* Login */
+const ROLE_DESC = { super_admin: "Mengelola semuanya", admin_masuk: "Mengelola surat masuk", admin_keluar: "Mengelola surat keluar", admin_distribusi: "Mengelola distribusi surat", admin_sk: "Mengelola arsip SK" };
 function showLogin() {
   if (state.token && state.role) return showDashboard();
-  const opts = Object.keys(ROLES).map(r => '<option value="' + r + '">' + esc(ROLES[r]) + "</option>").join("");
+  const opts = Object.keys(ROLES).map((r, i) =>
+    '<label class="role-card"><input type="radio" name="role" value="' + r + '"' + (i === 0 ? " checked" : "") + '><span><strong>' + esc(ROLES[r]) + "</strong><small>" + esc(ROLE_DESC[r] || "") + "</small></span></label>").join("");
   openModal("Login Admin",
     (DEMO ? '<div class="notice warn">Mode Demo — gunakan kata sandi <strong>demo</strong> untuk peran apa pun.</div>' : "") +
     '<form id="loginForm" class="stack">' +
@@ -513,9 +519,12 @@ function showLanding() {
   loadPublik(); window.scrollTo(0, 0);
 }
 function renderDashNav() {
-  $("#dashNav").innerHTML = VIEWS.map(v =>
+  const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
+  const byId = {}; VIEWS.forEach(v => byId[v[0]] = v);
+  $("#dashNav").innerHTML = grup.map(g =>
+    '<div class="nav-group">' + g[0] + "</div>" + g[1].filter(id => byId[id]).map(id => { const v = byId[id]; return (
     '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
-    "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>"
+    "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>"); }).join("")
   ).join("");
   $$("#dashNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
 }
@@ -1067,12 +1076,9 @@ function logout(showMsg) {
 /* ---------- Inisialisasi ---------- */
 function init() {
   $("#demoBanner").hidden = !DEMO;
-  $("#brandInstansi").textContent = NAMA_INSTANSI;
-  $("#heroInstansi").textContent = NAMA_INSTANSI;
-  $("#infoInstansi").textContent = NAMA_INSTANSI;
-  $("#footerInstansi").textContent = NAMA_INSTANSI;
-  $("#brandJudul").textContent = "TataSurat";
-  $("#heroJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan";
+  ["brandInstansi", "heroInstansi", "infoInstansi", "footerInstansi"].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = NAMA_INSTANSI; });
+  $("#brandJudul").textContent = "Manajemen Tata Persuratan dan Agenda";
+  $("#heroJudul").textContent = "Manajemen Tata Persuratan dan Agenda Kegiatan";
   $("#heroSubjudul").textContent = CFG.SUBJUDUL || "";
   $("#linkAgenda").href = CFG.LINK_AGENDA || "#";
   $("#linkDriveSk").href = CFG.LINK_DRIVE_SK || "#";
@@ -1088,6 +1094,7 @@ function init() {
     $$("#topNav a").forEach(a => a.addEventListener("click", () => topNav.classList.remove("open")));
   }
   $("#btnLoginTop").addEventListener("click", showLogin);
+  $$("[data-login-info]").forEach(b => b.addEventListener("click", showLogin));
   $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
   $("#riwayatBulan").addEventListener("change", loadPublik);
   $("#distribusiBulan").addEventListener("change", loadPublik);
