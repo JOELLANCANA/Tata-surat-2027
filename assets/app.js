@@ -367,21 +367,51 @@ function renderDistribusiPublik() {
     batasD.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggal).replace(/ \d{4}$/, "") + "</td><td><strong>" + esc(r.judulSurat || r.nomorSurat) + "</strong><br><span class='muted small mono'>" + esc(r.nomorSurat) + "</span></td><td>" + esc(r.namaPenerima) + ((r.jabatan || r.instansiPenerima) ? "<br><span class='muted small'>" + esc([r.jabatan, r.instansiPenerima].filter(Boolean).join(" · ")) + "</span>" : "") + "</td><td>" + badgeStatus(r.status) + (r.lampiranUrl ? "<br><a href='" + esc(r.lampiranUrl) + "' target='_blank' rel='noopener'>Lampiran</a>" : "") + "</td></tr>").join("") +
     "</tbody></table>" + tombolTampilSemua("distribusi", batasD, rows.length);
 }
+function tautanUnduhPdf(url) {
+  const m = String(url || "").match(/drive\.google\.com\/file\/d\/([^/]+)/);
+  return m ? "https://drive.google.com/uc?export=download&id=" + m[1] : url;
+}
 function renderSkPublik() {
   const data = state.publik; if (!data) return;
+  const semua = (data.arsipSk || []).slice().sort((a, b) => String(b.tanggalSk || "").localeCompare(String(a.tanggalSk || "")));
   const cari = ($("#skCari").value || "").toLowerCase();
   const bulan = $("#skBulan").value, tahun = $("#skTahun").value, kat = $("#skKategori").value;
-  let rows = data.arsipSk || [];
-  if (cari) rows = rows.filter(r => (r.nomorSk + " " + r.judul).toLowerCase().includes(cari));
+  // Kotak bulanan hanya ringkasan/filter; daftar lengkap selalu tampil di bawahnya.
+  const perBulan = {};
+  semua.forEach(r => { const ym = String(r.tanggalSk || "").slice(0, 7); if (/^\d{4}-\d{2}$/.test(ym)) perBulan[ym] = (perBulan[ym] || 0) + 1; });
+  const bulanUrut = Object.keys(perBulan).sort().reverse();
+  const ringkas = $("#skBulanRingkas");
+  if (ringkas) {
+    ringkas.innerHTML = '<button type="button" class="sk-chip' + (!bulan ? " active" : "") + '" data-sk-bulan="">Semua bulan <strong>' + semua.length.toLocaleString("id-ID") + " SK</strong></button>" +
+      bulanUrut.map(ym => '<button type="button" class="sk-chip' + (bulan === ym ? " active" : "") + '" data-sk-bulan="' + ym + '">' +
+        NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) + " <strong>" + perBulan[ym].toLocaleString("id-ID") + " SK</strong></button>").join("");
+    $$("#skBulanRingkas [data-sk-bulan]").forEach(b => b.addEventListener("click", () => {
+      $("#skBulan").value = b.dataset.skBulan; state.halaman.sk = 1; renderSkPublik();
+    }));
+  }
+  let rows = semua;
+  if (cari) rows = rows.filter(r => [r.nomorSk, r.judul, r.kategori, r.penandatangan].join(" ").toLowerCase().includes(cari));
   if (bulan) rows = rows.filter(r => String(r.tanggalSk || "").slice(0, 7) === bulan);
   if (tahun) rows = rows.filter(r => String(r.tanggalSk || "").slice(0, 4) === String(tahun));
   if (kat) rows = rows.filter(r => r.kategori === kat);
-  if (!rows.length) { $("#skList").innerHTML = '<div class="empty">Tidak ada arsip SK yang cocok.</div>'; return; }
+  const ring = $("#skRingkasan");
+  if (!rows.length) {
+    if (ring) ring.textContent = "Tidak ada SK yang cocok dari " + semua.length.toLocaleString("id-ID") + " SK terarsip.";
+    $("#skList").innerHTML = '<div class="empty">Tidak ada arsip SK yang cocok.</div>'; return;
+  }
   const batasS = batasiBaris(rows, "sk", cari || bulan || tahun || kat);
-  $("#skList").innerHTML = "<table><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th><th>Penandatangan</th><th>Berkas PDF</th></tr></thead><tbody>" +
+  if (ring) ring.textContent = "Menampilkan " + (batasS.awal + 1).toLocaleString("id-ID") + "–" +
+    Math.min(rows.length, batasS.awal + BARIS_PER_HALAMAN).toLocaleString("id-ID") + " dari " + rows.length.toLocaleString("id-ID") +
+    " SK" + (rows.length !== semua.length ? " (hasil saringan dari " + semua.length.toLocaleString("id-ID") + " SK terarsip)" : " terarsip") +
+    " · halaman " + batasS.hal + " dari " + batasS.totalHalaman + " · terbaru lebih dulu";
+  const adaPenandatangan = rows.some(r => r.penandatangan);
+  $("#skList").innerHTML = "<table class=\"sk-table\"><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th>" +
+    (adaPenandatangan ? "<th>Penandatangan</th>" : "") + "<th>Berkas PDF</th></tr></thead><tbody>" +
     batasS.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td><strong>" + esc(r.judul) + "</strong><br><span class='muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
-      (r.kategori ? "<br><span class='badge'>" + esc(r.kategori) + "</span>" : "") + "</td><td>" + esc(r.penandatangan || "—") + "</td><td>" +
-      (r.pdfUrl ? '<a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' : '<span class="muted">—</span>') + "</td></tr>").join("") +
+      (r.kategori ? " <span class='badge'>" + esc(r.kategori) + "</span>" : "") + "</td>" +
+      (adaPenandatangan ? "<td>" + esc(r.penandatangan || "—") + "</td>" : "") + "<td>" +
+      (r.pdfUrl ? '<span class="sk-pdf-btn"><a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' +
+        '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>' : '<span class="muted">—</span>') + "</td></tr>").join("") +
     "</tbody></table>" + tombolTampilSemua("sk", batasS, rows.length);
 }
 function renderPengumumanPublik() {
@@ -1004,6 +1034,7 @@ async function viewSk(main) {
         '<label>Tanggal SK<input name="tanggalSk" type="date" required value="' + esc((edit.tanggalSk || hariIni()).slice(0, 10)) + '"></label>' +
         '<label>Kategori<select name="kategori">' + options(KATEGORI_SK, edit.kategori || "Penetapan") + "</select></label>" +
         '<label class="grow">Judul SK<input name="judul" required value="' + esc(edit.judul || "") + '"></label>' +
+        '<label>Penandatangan<input name="penandatangan" value="' + esc(edit.penandatangan || "") + '" placeholder="Rektor UIN Ar-Raniry"></label>' +
         '<label>Berkas PDF<input name="pdfFile" type="file" accept="application/pdf,.pdf"></label>' +
         '<label>atau Tautan PDF<input name="pdfUrl" type="url" value="' + esc(edit.pdfUrl || "") + '" placeholder="https://drive.google.com/…"></label>' +
         '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan SK</button>' +
@@ -1049,7 +1080,7 @@ async function viewSk(main) {
       let pdfUrl = String(fd.get("pdfUrl") || "").trim();
       const file = fd.get("pdfFile");
       if (file && file.size) pdfUrl = (await uploadFile(file, "sk")).url;
-      await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), pdfUrl: pdfUrl } });
+      await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), penandatangan: fd.get("penandatangan"), pdfUrl: pdfUrl } });
       state.editId[col] = ""; toast("Arsip SK tersimpan."); renderDashView("sk");
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan SK"; }
   });

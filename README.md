@@ -162,7 +162,7 @@ tanpa menghapus data yang sudah ada. Tanggal disimpan teks `YYYY-MM-DD`,
 | `surat_keluar` | Surat Keluar | `id, nomorSurat, tanggalSurat, tanggalKirim, tujuan, perihal, status, sifat, lampiranUrl, createdAt, updatedAt` |
 | `surat_distribusi` | Surat Distribusi | `id, nomorSurat, tanggalSurat, perihal, suratKeluarId, fotoUrl, petugasPengirim, catatan, createdAt, updatedAt` |
 | `distribusi` | Distribusi | `id, suratDistribusiId, nomorSurat, judulSurat, tanggal, namaPenerima, jabatan, instansiPenerima, petugasPengirim, status, lampiranUrl, createdAt, updatedAt` |
-| `arsip_sk` | Arsip SK | `id, nomorSk, tanggalSk, judul, kategori, pdfUrl, createdAt, updatedAt` |
+| `arsip_sk` | Arsip SK | `id, nomorSk, tanggalSk, judul, kategori, penandatangan, pdfUrl, createdAt, updatedAt` |
 | `pengumuman` | Pengumuman | `id, judul, isi, tanggal, aktif, createdAt, updatedAt` |
 | `penerima` | Penerima | `id, nama, jabatan, instansi, keterangan, createdAt, updatedAt` |
 | `pengaturan` | Pengaturan | `id, judul, subjudul, updatedAt` (singleton: satu baris) |

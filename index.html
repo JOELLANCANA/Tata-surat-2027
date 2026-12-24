@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261225d">
+<link rel="stylesheet" href="assets/style.css?v=20261225e">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -102,9 +102,10 @@
             <a class="btn btn-outline btn-sm" id="linkDriveSk" href="#" target="_blank" rel="noopener">Folder Drive SK</a>
           </div>
         </div>
-        <p class="muted small">Kumpulan Surat Keputusan yang telah diarsipkan petugas tata persuratan, tersinkronisasi beserta berkas PDF lengkapnya dari Arsip Digital Ar-Raniry. Folder Google Drive Arsip SK ditautkan di bawah ini; PDF yang dimasukkan ke folder tersebut akan ikut diambil dan dicocokkan pada sinkronisasi berikutnya. Cari berdasarkan nomor atau judul SK, saring per bulan, tahun, dan kategori, lalu lihat atau unduh berkas PDF-nya. <a href="https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY" target="_blank" rel="noopener">Buka folder Drive Arsip SK</a></p>
+        <p class="muted small">Seluruh Surat Keputusan yang terarsip tampil langsung di bawah ini beserta berkas PDF lengkapnya. Kotak bulan hanya ringkasan untuk menyaring; isi SK tidak perlu dibuka satu per satu. Cari berdasarkan nomor atau judul, saring per bulan, tahun, dan kategori, lalu lihat atau unduh PDF-nya. <a href="https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY" target="_blank" rel="noopener">Buka folder Drive Arsip SK</a></p>
+        <div id="skBulanRingkas" class="sk-bulan-ringkas" aria-label="Ringkasan SK per bulan"></div>
         <p class="muted small" id="skRingkasan"></p>
-        <div id="skList" class="table-wrap"><p class="muted">Memuat…</p></div>
+        <div id="skList" class="table-wrap sk-wrap"><p class="muted">Memuat…</p></div>
       </section>
 
       <section id="pengumuman" class="card section band band-white">
@@ -183,6 +184,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261225d"></script>
+<script src="assets/app.js?v=20261225e"></script>
 </body>
 </html>

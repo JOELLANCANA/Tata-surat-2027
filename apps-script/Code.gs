@@ -92,7 +92,7 @@ var COLLECTIONS = {
   },
   arsip_sk: {
     sheet: 'Arsip SK',
-    fields: ['id', 'nomorSk', 'tanggalSk', 'judul', 'kategori', 'pdfUrl',
+    fields: ['id', 'nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl',
       'createdAt', 'updatedAt']
   },
   pengumuman: {
@@ -843,7 +843,7 @@ function publicData_(payload) {
   data.distribusi = pickFields_(data.distribusi,
     ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'jabatan', 'instansiPenerima', 'status', 'lampiranUrl']);
   data.arsipSk = pickFields_(data.arsipSk,
-    ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'pdfUrl']);
+    ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl']);
   data.pengumuman = pickFields_(data.pengumuman, ['judul', 'isi', 'tanggal']);
   if (cache) {
     try {
