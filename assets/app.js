@@ -70,6 +70,7 @@ const state = {
   memuatPublik: false
 };
 const BARIS_PER_HALAMAN = 10;
+const CACHE_PUBLIK_KEY = "tatasurat_publik_v2";
 
 /* ---------- Util ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -234,6 +235,13 @@ async function api(action, payload) {
   let json;
   try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
   if (!json || json.ok !== true) throw new Error((json && json.error) || "Permintaan gagal.");
+  if (action === "save" || action === "delete" || action === "uploadFile") {
+    /* Input dashboard langsung tertulis ke Spreadsheet/Drive oleh backend;
+       segarkan data publik di latar agar landing ikut terbaru <1 menit. */
+    try { localStorage.removeItem(CACHE_PUBLIK_KEY); } catch (e) {}
+    state.publikSig = "";
+    setTimeout(() => { if (!$("#landing").hidden) loadPublik({ senyap: true }); }, 300);
+  }
   return json.data;
 }
 function fileToBase64(file) {
@@ -442,7 +450,6 @@ function renderAgendaCols(isoPilih) {
 }
 /* Cache data publik di peramban: tampil seketika dari cache terakhir,
    lalu perbarui diam-diam dari server (stale-while-revalidate). */
-const CACHE_PUBLIK_KEY = "tatasurat_publik_v2";
 function bacaCachePublik(bulan, bulanDist) {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_PUBLIK_KEY) || "null");

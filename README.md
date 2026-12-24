@@ -417,3 +417,15 @@ perbedaan yang perlu diketahui:
   sehingga perubahan langsung tampil. Setelah memperbarui `Code.gs` di
   editor Apps Script, deploy versi baru agar cache server aktif; frontend
   tetap bekerja dengan backend lama.
+
+## Sinkronisasi otomatis tiap 1 menit
+
+- Landing page polling data terbaru tiap 60 detik saat tab terlihat (dan saat
+  kembali ke tab), tanpa muat ulang dan tanpa menggeser halaman/paginasi.
+- Input dashboard langsung tertulis ke Spreadsheet pusat; berkas/foto/PDF
+  langsung tersimpan ke folder Google Drive pusat oleh backend.
+- Di editor Apps Script jalankan sekali `buatTriggerSinkronisasi1Menit()`
+  agar sumber eksternal (surat Base44, distribusi, SK/PDF) ditarik ke
+  Spreadsheet pusat tiap 1 menit — batas minimum trigger Apps Script.
+  Peringatan kuota: putaran 1 menit memakai kuota runtime jauh lebih cepat;
+  bila kuota habis, jalankan `buatTriggerHarian()` untuk kembali harian.

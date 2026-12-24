@@ -1010,6 +1010,34 @@ function buatTriggerHarian() {
   }).join(', '));
 }
 
+/**
+ * Sinkronisasi otomatis tiap 1 menit (batas minimum trigger Apps Script).
+ * Menarik surat (Base44), distribusi (spreadsheet sumber), dan SK+PDF
+ * (Base44/Drive) ke spreadsheet pusat, lalu mengosongkan cache publik
+ * sehingga landing page yang polling tiap 60 detik langsung menampilkan
+ * data terbaru. Kunci mencegah tumpang tindih bila satu putaran >1 menit.
+ * Catatan kuota: trigger 1 menit memakai kuota runtime Apps Script jauh
+ * lebih cepat; bila kuota habis, kembali ke buatTriggerHarian().
+ */
+function sinkronSemua1Menit() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) { Logger.log('Sinkronisasi sebelumnya masih berjalan, lewati.'); return; }
+  try {
+    try { sinkronSuratBase44(); } catch (e) { Logger.log('surat: ' + e); }
+    try { sinkronDistribusiSheet(); } catch (e) { Logger.log('distribusi: ' + e); }
+    try { sinkronSkBase44(); } catch (e) { Logger.log('SK: ' + e); }
+    invalidatePublicCache_();
+  } finally { lock.releaseLock(); }
+}
+function buatTriggerSinkronisasi1Menit() {
+  var ganti = ['sinkronSemua1Menit', 'sinkronSuratBase44', 'sinkronDistribusiSheet', 'sinkronSkBase44'];
+  ScriptApp.getProjectTriggers().forEach(function (trigger) {
+    if (ganti.indexOf(trigger.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(trigger);
+  });
+  ScriptApp.newTrigger('sinkronSemua1Menit').timeBased().everyMinutes(1).create();
+  Logger.log('Trigger sinkronisasi tiap 1 menit dibuat (menggantikan trigger harian).');
+}
+
 /* ======================================================================
  * SINKRONISASI BASE44
  * Pola umum API publik Base44:
