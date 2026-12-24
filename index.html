@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0f766e">
 <link rel="icon" type="image/png" href="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png">
 <link rel="apple-touch-icon" href="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png">
-<link rel="stylesheet" href="assets/style.css?v=20261224b">
+<link rel="stylesheet" href="assets/style.css?v=20261224c">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -21,7 +21,8 @@
         <img class="brand-logo" src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="Logo UIN Ar-Raniry">
         <span class="brand-text"><strong id="brandInstansi">UIN Ar-Raniry Banda Aceh</strong><small id="brandJudul">Manajemen Tata Persuratan</small></span>
       </a>
-      <nav class="top-nav" aria-label="Navigasi utama">
+      <button class="hamburger" id="btnHamburger" type="button" aria-label="Buka menu" aria-expanded="false">☰</button>
+      <nav class="top-nav" id="topNav" aria-label="Navigasi utama">
         <a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a>
         <button class="btn btn-primary btn-sm" id="btnLoginTop" type="button">Login Admin</button>
       </nav>
@@ -29,18 +30,24 @@
 
     <main class="container">
       <section class="hero card">
-        <img class="hero-logo" src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="Logo UIN Ar-Raniry">
-        <div>
+        <div class="hero-text">
           <p class="eyebrow" id="heroInstansi">UIN Ar-Raniry Banda Aceh</p>
           <h1 id="heroJudul">Manajemen Tata Persuratan</h1>
           <p class="hero-sub" id="heroSubjudul"></p>
           <div class="stats" id="heroStats" aria-live="polite"></div>
+          <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
         </div>
+        <div class="hero-badge"><img class="hero-logo" src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="Logo UIN Ar-Raniry"></div>
       </section>
 
       <section aria-labelledby="aksesCepatJudul">
         <h2 id="aksesCepatJudul" class="section-title">Akses Cepat</h2>
         <div class="quick-grid" id="quickGrid"></div>
+      </section>
+
+      <section id="galeri" class="card section">
+        <div class="section-head"><h2 class="section-title">Galeri Surat</h2><a class="view-all" href="#riwayat">Lihat semua ›</a></div>
+        <div class="galeri-grid" id="galeriGrid"></div>
       </section>
 
       <section id="pengumuman" class="card section">
@@ -100,12 +107,16 @@
         </div>
         <div id="calendar" class="calendar"></div>
         <p class="muted small">Minggu dan hari libur nasional / cuti bersama ditandai merah. Ketuk tanggal untuk keterangan dan agenda.</p>
+        <div class="agenda-cols">
+          <div class="agenda-col"><h3>Kegiatan Hari Ini</h3><div id="kegiatanHariIni" class="agenda-list"></div></div>
+          <div class="agenda-col"><h3>Kegiatan Tiga Hari ke Depan</h3><div id="kegiatanTigaHari" class="agenda-list"></div></div>
+          <div class="agenda-col"><h3>Pinjam Kendaraan Terdekat</h3><div id="pinjamKendaraan" class="agenda-list"></div></div>
+        </div>
       </section>
 
       <section id="informasi" class="card section">
         <h2 class="section-title">Informasi</h2>
         <p>TataSurat adalah layanan Manajemen Tata Persuratan <span id="infoInstansi">UIN Ar-Raniry Banda Aceh</span> untuk pencatatan surat masuk, surat keluar, distribusi surat ke fakultas/unit, serta pengarsipan Surat Keputusan. Riwayat publik diperbarui dari data administrasi persuratan; surat bersifat rahasia tidak ditampilkan rinciannya.</p>
-        <p class="muted small" id="syncInfo">Sinkronisasi terakhir: —</p>
       </section>
     </main>
     <footer class="site-footer">
@@ -146,6 +157,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261224b"></script>
+<script src="assets/app.js?v=20261224c"></script>
 </body>
 </html>

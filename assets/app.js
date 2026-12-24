@@ -251,6 +251,7 @@ const ICONS = {
   sk: '<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>',
   pengumuman: '<svg viewBox="0 0 24 24"><path d="M3 11v3l4 1 2 5h2l-2-5 9 3V6L7 10H3z"/><path d="M18 9a4 4 0 0 1 0 6"/></svg>',
   agenda: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  galeri: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg>',
   info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   login: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg>',
   distribusi: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></svg>',
@@ -262,6 +263,7 @@ function renderQuick() {
   const items = [
     ["masuk", "Surat Masuk", "Riwayat bulan ini", "#riwayat", "masuk"],
     ["keluar", "Surat Keluar", "Riwayat bulan ini", "#riwayat", "keluar"],
+    ["galeri", "Galeri Surat", "Per bulan", "#galeri", ""],
     ["sk", "Arsip SK", "Cari & buka PDF", "#arsip-sk", ""],
     ["pengumuman", "Pengumuman", "Info terbaru", "#pengumuman", ""],
     ["agenda", "Agenda", "Kalender kegiatan", "#agenda", ""],
@@ -269,7 +271,7 @@ function renderQuick() {
     ["login", "Login Admin", "Masuk dashboard", "", "login"]
   ];
   $("#quickGrid").innerHTML = items.map(i =>
-    '<button type="button" class="quick" data-quick="' + esc(i[4] || i[3]) + '" data-target="' + esc(i[3]) + '">' + ICONS[i[0]] + "<span>" + esc(i[1]) + "</span><small>" + esc(i[2]) + "</small></button>"
+    '<button type="button" class="quick" data-quick="' + esc(i[4] || i[3]) + '" data-target="' + esc(i[3]) + '">' + ICONS[i[0]] + "<span>" + esc(i[1]) + "</span></button>"
   ).join("");
   $$("#quickGrid .quick").forEach(b => b.addEventListener("click", () => {
     const q = b.dataset.quick;
@@ -347,6 +349,48 @@ function renderPengumumanPublik() {
     ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
     : '<p class="muted">Belum ada pengumuman.</p>';
 }
+
+const NAMA_BULAN = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+function renderGaleri() {
+  const el = $("#galeriGrid"); if (!el) return;
+  const tahun = new Date().getFullYear();
+  const bulanAktif = $("#riwayatBulan").value || bulanIni();
+  el.innerHTML = NAMA_BULAN.map((nama, i) => {
+    const ym = tahun + "-" + String(i + 1).padStart(2, "0");
+    const aktif = ym === bulanAktif;
+    let info = "Lihat riwayat";
+    if (aktif && state.publik) info = ((state.publik.suratMasuk || []).length) + " masuk · " + ((state.publik.suratKeluar || []).length) + " keluar";
+    return '<button type="button" class="galeri-card' + (aktif ? " active" : "") + '" data-galeri="' + ym + '"><strong>' + nama + '</strong><span>' + tahun + '</span><small>' + esc(info) + "</small></button>";
+  }).join("");
+  $$("#galeriGrid [data-galeri]").forEach(b => b.addEventListener("click", () => {
+    $("#riwayatBulan").value = b.dataset.galeri;
+    loadPublik();
+    const r = $("#riwayat"); if (r) r.scrollIntoView({ behavior: "smooth" });
+  }));
+}
+function agendaItem(iso) {
+  const d = new Date(iso + "T00:00:00");
+  const hol = HARI_LIBUR[iso];
+  const label = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+  return '<div class="agenda-item"><strong>' + esc(label) + "</strong><span>" +
+    (hol ? '<span class="badge red">Libur</span> ' + esc(hol) : d.getDay() === 0 ? '<span class="badge red">Minggu</span> Hari libur mingguan' : "Hari kerja — lihat agenda lengkap") +
+    "</span></div>";
+}
+function renderAgendaCols(isoPilih) {
+  const hariIniEl = $("#kegiatanHariIni"); if (!hariIniEl) return;
+  const dasar = isoPilih || hariIni();
+  hariIniEl.innerHTML = agendaItem(dasar);
+  const d0 = new Date(dasar + "T00:00:00");
+  let tiga = "";
+  for (let i = 1; i <= 3; i++) {
+    const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i);
+    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    tiga += agendaItem(iso);
+  }
+  $("#kegiatanTigaHari").innerHTML = tiga;
+  $("#pinjamKendaraan").innerHTML = '<div class="agenda-item"><span>Booking kendaraan dan aula dikelola pada agenda umum universitas.</span></div>' +
+    '<a class="btn btn-outline btn-sm" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka Pinjam Kendaraan</a>';
+}
 async function loadPublik() {
   const bulan = $("#riwayatBulan").value || bulanIni();
   try {
@@ -360,8 +404,14 @@ async function loadPublik() {
     }
     state.publik = data;
     const peng = data.pengaturan || {};
-    if (peng.judul) { $("#heroJudul").textContent = peng.judul; $("#brandJudul").textContent = peng.judul; document.title = "TataSurat — " + peng.judul + " " + NAMA_INSTANSI; }
-    if (peng.subjudul) $("#heroSubjudul").textContent = peng.subjudul;
+    /* Pengaturan bawaan backend menaruh "TataSurat" sebagai judul dan
+       "Manajemen Tata Persuratan ..." sebagai subjudul; tampilan asli
+       TataSurat memakai judul besar "Manajemen Tata Persuratan". */
+    const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan");
+    $("#heroJudul").textContent = judulTampil;
+    $("#brandJudul").textContent = "TataSurat";
+    document.title = "TataSurat — " + judulTampil + " " + NAMA_INSTANSI;
+    $("#heroSubjudul").textContent = (peng.subjudul && !/^Manajemen Tata Persuratan/.test(peng.subjudul)) ? peng.subjudul : (CFG.SUBJUDUL || peng.subjudul || "");
     $("#heroStats").innerHTML = statCards(data.statistik);
     const kats = Array.from(new Set((data.arsipSk || []).map(r => r.kategori).filter(Boolean).concat(KATEGORI_SK)));
     const sel = $("#skKategori"), cur = sel.value;
@@ -372,7 +422,7 @@ async function loadPublik() {
     $("#syncInfo").textContent = DEMO
       ? "Mode Demo: data contoh lokal, belum ada sinkronisasi server."
       : "Sinkronisasi terakhir: " + (bagian.length ? bagian.map(x => x[0] + " " + waktuIndo(x[1])).join(" · ") : "—");
-    renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik();
+    renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri(); renderAgendaCols();
   } catch (e) {
     toast(e.message, true);
     $("#pengumumanList").innerHTML = '<p class="muted">Gagal memuat data: ' + esc(e.message) + "</p>";
@@ -396,6 +446,7 @@ function renderCalendar() {
   $("#calendar").innerHTML = html;
   $$("#calendar [data-cal-date]").forEach(b => b.addEventListener("click", () => {
     const iso = b.dataset.calDate, hol = HARI_LIBUR[iso];
+    renderAgendaCols(iso);
     const d = new Date(iso + "T00:00:00");
     const namaHari = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     openModal(namaHari,
@@ -1020,14 +1071,22 @@ function init() {
   $("#heroInstansi").textContent = NAMA_INSTANSI;
   $("#infoInstansi").textContent = NAMA_INSTANSI;
   $("#footerInstansi").textContent = NAMA_INSTANSI;
-  $("#brandJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan";
+  $("#brandJudul").textContent = "TataSurat";
   $("#heroJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan";
   $("#heroSubjudul").textContent = CFG.SUBJUDUL || "";
   $("#linkAgenda").href = CFG.LINK_AGENDA || "#";
   $("#linkDriveSk").href = CFG.LINK_DRIVE_SK || "#";
   $("#riwayatBulan").value = bulanIni();
   $("#distribusiBulan").value = bulanIni();
-  renderQuick(); renderCalendar();
+  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols();
+  const ham = $("#btnHamburger"), topNav = $("#topNav");
+  if (ham && topNav) {
+    ham.addEventListener("click", () => {
+      const open = topNav.classList.toggle("open");
+      ham.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    $$("#topNav a").forEach(a => a.addEventListener("click", () => topNav.classList.remove("open")));
+  }
   $("#btnLoginTop").addEventListener("click", showLogin);
   $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
   $("#riwayatBulan").addEventListener("change", loadPublik);
