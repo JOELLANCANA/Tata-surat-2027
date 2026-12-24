@@ -1,7 +1,7 @@
 window.TATASURAT_CONFIG = {
   // Isi dengan URL Web App Google Apps Script (berakhiran /exec).
   // Kosong = Mode Demo (data contoh di localStorage).
-  API_URL: "https://script.google.com/macros/s/AKfycbxdRPFQJfHo64yn9g6mut9v-yImQrl8rmVgdXm4iVDXjTkESa1LYL0Wve5DNoOUInCJiw/exec",
+  API_URL: "https://script.google.com/macros/s/AKfycbzvgChjClC7QL3VqrY0eRDU__jQMC9MkOskkjyfAYLVqGklGQC7lPIciZrGMXM0dNoU/exec",
   NAMA_INSTANSI: "UIN Ar-Raniry Banda Aceh",
   JUDUL: "Manajemen Tata Persuratan",
   SUBJUDUL: "Surat masuk, surat keluar, distribusi surat, dan arsip Surat Keputusan UIN Ar-Raniry Banda Aceh",
