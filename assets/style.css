@@ -301,3 +301,13 @@ tbody tr:nth-child(even){background:#f7f2e7}
 }
 @media(min-width:821px){.galeri-grid{grid-template-columns:repeat(3,1fr)}}
 @media(min-width:1024px){.galeri-grid{grid-template-columns:repeat(4,1fr)}}
+
+/* Skeleton & muat bertahap (landing tampil seketika) */
+.skeleton{display:grid;gap:8px;padding:6px 0}
+.skeleton span{display:block;height:14px;border-radius:7px;background:linear-gradient(90deg,#eee7d8 25%,#f7f2e6 50%,#eee7d8 75%);background-size:200% 100%;animation:skeletonGeser 1.2s infinite}
+.skeleton span:nth-child(2){width:92%}.skeleton span:nth-child(3){width:96%}.skeleton span:nth-child(4){width:88%}
+@keyframes skeletonGeser{to{background-position:-200% 0}}
+.skeleton-angka{color:#b9ac8f}
+.tampil-semua{display:flex;justify-content:center;padding:10px 0 2px}
+.table-wrap{content-visibility:auto}
+@media (prefers-reduced-motion:reduce){.skeleton span{animation:none}}

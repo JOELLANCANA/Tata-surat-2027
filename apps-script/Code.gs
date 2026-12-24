@@ -628,6 +628,7 @@ function save_(token, payload) {
       if (def.fields.indexOf('updatedAt') !== -1) record.updatedAt = now;
       sheet.appendRow(recordToRow_(headers, def.fields, record, null));
     }
+    invalidatePublicCache_();
     return record;
   } finally {
     lock.releaseLock();
@@ -655,6 +656,7 @@ function delete_(token, payload) {
     for (var r = 1; r < values.length; r++) {
       if (String(values[r][idCol] || '') === id) {
         sheet.deleteRow(r + 1);
+        invalidatePublicCache_();
         return { deleted: true, id: id, collection: collection };
       }
     }
@@ -732,7 +734,7 @@ function sanitizeFolderName_(name) {
  * "Surat rahasia" dan lampiran disembunyikan.
  * ====================================================================== */
 
-function publicData_(payload) {
+function publicDataFresh_(payload) {
   var bulan = String((payload && payload.bulan) || '').trim();
   if (!/^\d{4}-\d{2}$/.test(bulan)) {
     bulan = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
@@ -790,6 +792,68 @@ function publicData_(payload) {
     pengumuman: pengumuman,
     sinkronisasi: readSinkronisasi_()
   };
+}
+
+/* Cache data publik di CacheService (dipecah <90 KB per entri) agar
+   landing page tidak membaca seluruh spreadsheet pada setiap kunjungan.
+   TTL 120 detik; save/delete menaikkan versi cache sehingga data baru
+   langsung tampil. Frontend lama tetap kompatibel (bentuk data sama,
+   hanya field internal id/createdAt/updatedAt yang tidak dikirim). */
+function publicCacheVersion_() {
+  try { return CacheService.getScriptCache().get('publikVer') || '0'; }
+  catch (e) { return '0'; }
+}
+function invalidatePublicCache_() {
+  try { CacheService.getScriptCache().put('publikVer', String(Date.now()), 21600); } catch (e) {}
+}
+function pickFields_(rows, fields) {
+  return rows.map(function (r) {
+    var o = {};
+    fields.forEach(function (f) { o[f] = r[f] === undefined ? '' : r[f]; });
+    return o;
+  });
+}
+function publicData_(payload) {
+  var bulan = String((payload && payload.bulan) || '').trim();
+  if (!/^\d{4}-\d{2}$/.test(bulan)) {
+    bulan = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+  }
+  var cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (e) {}
+  var kunci = 'publik_' + publicCacheVersion_() + '_' + bulan;
+  if (cache) {
+    try {
+      var meta = cache.get(kunci + '_meta');
+      if (meta) {
+        var n = parseInt(meta, 10), bagian = [];
+        for (var i = 0; i < n; i++) {
+          var potong = cache.get(kunci + '_' + i);
+          if (potong === null) { bagian = null; break; }
+          bagian.push(potong);
+        }
+        if (bagian) return JSON.parse(bagian.join(''));
+      }
+    } catch (e) { /* cache gagal: lanjut baca spreadsheet */ }
+  }
+  var data = publicDataFresh_({ bulan: bulan });
+  data.suratMasuk = pickFields_(data.suratMasuk,
+    ['nomorSurat', 'tanggalSurat', 'tanggalTerima', 'pengirim', 'perihal', 'ditujukan', 'status', 'sifat', 'lampiranUrl']);
+  data.suratKeluar = pickFields_(data.suratKeluar,
+    ['nomorSurat', 'tanggalSurat', 'tanggalKirim', 'tujuan', 'perihal', 'status', 'sifat', 'lampiranUrl']);
+  data.distribusi = pickFields_(data.distribusi,
+    ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'instansiPenerima', 'status']);
+  data.arsipSk = pickFields_(data.arsipSk,
+    ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'pdfUrl']);
+  data.pengumuman = pickFields_(data.pengumuman, ['judul', 'isi', 'tanggal']);
+  if (cache) {
+    try {
+      var teks = JSON.stringify(data), ukuran = 80000, jumlah = Math.ceil(teks.length / ukuran), peta = {};
+      for (var j = 0; j < jumlah; j++) peta[kunci + '_' + j] = teks.substring(j * ukuran, (j + 1) * ukuran);
+      peta[kunci + '_meta'] = String(jumlah);
+      cache.putAll(peta, 120);
+    } catch (e) { /* abaikan */ }
+  }
+  return data;
 }
 
 function monthOf_(dateStr) {

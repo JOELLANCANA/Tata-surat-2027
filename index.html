@@ -8,7 +8,10 @@
 <meta name="theme-color" content="#0f766e">
 <link rel="icon" type="image/png" href="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png">
 <link rel="apple-touch-icon" href="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png">
-<link rel="stylesheet" href="assets/style.css?v=20261224c">
+<link rel="preconnect" href="https://script.google.com">
+<link rel="preconnect" href="https://upload.wikimedia.org">
+<link rel="preconnect" href="https://thumb.wikimedia.org">
+<link rel="stylesheet" href="assets/style.css?v=20261225a">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -38,7 +41,7 @@
           <div class="stats" id="heroStats" aria-live="polite"></div>
           <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
         </div>
-        <figure class="hero-photo"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg" alt="Masjid Raya Baiturrahman Banda Aceh berkubah hitam"><figcaption>Masjid Raya Baiturrahman, Banda Aceh</figcaption></figure>
+        <figure class="hero-photo"><img fetchpriority="high" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg" alt="Masjid Raya Baiturrahman Banda Aceh berkubah hitam"><figcaption>Masjid Raya Baiturrahman, Banda Aceh</figcaption></figure>
       </section>
 
       <section class="band band-white" aria-labelledby="aksesCepatJudul">
@@ -128,7 +131,7 @@
           <div><h2 class="section-title">Informasi</h2>
           <p class="muted">TataSurat adalah layanan Manajemen Tata Persuratan <span id="infoInstansi">UIN Ar-Raniry Banda Aceh</span> untuk pencatatan surat masuk, surat keluar, distribusi surat ke fakultas/unit, serta pengarsipan Surat Keputusan. Riwayat publik diperbarui dari data administrasi persuratan; surat bersifat rahasia tidak ditampilkan rinciannya.</p>
           <div class="hero-cta"><button class="btn btn-primary" type="button" data-login-info>Masuk sebagai Admin</button><a class="btn btn-outline" href="#agenda">Lihat Kalender Agenda</a></div></div>
-          <figure class="hero-photo info-photo"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg" alt="Kubah Masjid Raya Baiturrahman"><figcaption>Arsip tertata, layanan terpercaya</figcaption></figure>
+          <figure class="hero-photo info-photo"><img loading="lazy" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg" alt="Kubah Masjid Raya Baiturrahman"><figcaption>Arsip tertata, layanan terpercaya</figcaption></figure>
         </div>
       </section>
     </main>
@@ -172,6 +175,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261224c"></script>
+<script src="assets/app.js?v=20261225a"></script>
 </body>
 </html>

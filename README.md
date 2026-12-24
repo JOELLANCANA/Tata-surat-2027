@@ -404,3 +404,16 @@ perbedaan yang perlu diketahui:
 - [x] Nama entitas surat Base44 terverifikasi & konstanta terisi
 - [ ] Ketiga sinkronisasi dijalankan manual sekali, hasil & status dicek
 - [ ] `buatTriggerHarian()` dijalankan untuk jadwal 06.00-an WIB
+
+## Kecepatan & real-time landing page (25 Des 2026)
+
+- Landing tampil seketika: seksi statis + skeleton, data terakhir dari cache
+  peramban tampil dulu lalu diperbarui diam-diam (stale-while-revalidate).
+- Tabel awal dibatasi 25 baris dengan tombol "Tampilkan semua".
+- Data diperbarui otomatis tiap 60 detik saat tab terlihat dan saat kembali
+  ke tab, tanpa memuat ulang halaman.
+- Backend `publicData` memakai CacheService (TTL 120 detik, dipecah per
+  <90 KB) dan payload dirampingkan; simpan/hapus data menaikkan versi cache
+  sehingga perubahan langsung tampil. Setelah memperbarui `Code.gs` di
+  editor Apps Script, deploy versi baru agar cache server aktif; frontend
+  tetap bekerja dengan backend lama.
