@@ -1,0 +1,416 @@
+# TataSurat — Manajemen Tata Persuratan UIN Ar-Raniry Banda Aceh
+
+TataSurat adalah aplikasi web tata persuratan untuk UIN Ar-Raniry Banda Aceh:
+riwayat surat masuk & keluar, distribusi surat ke penerima, arsip SK (PDF),
+pengumuman, dan agenda. Versi ini adalah versi **mandiri** yang bisa
+di-deploy dan dirawat sendiri di luar Muse:
+
+- **Frontend** statis (HTML/CSS/JS) di-hosting di **Vercel**.
+- **Backend** berupa **Google Apps Script Web App** (`apps-script/Code.gs`).
+- **Database** berupa **Google Spreadsheet** (satu sheet per jenis data).
+- **File** (PDF SK, foto distribusi) disimpan di **Google Drive**.
+
+Tidak ada server yang perlu dirawat dan tidak ada biaya hosting selain akun
+Google dan Vercel (paket gratis cukup untuk skala tata usaha).
+
+---
+
+## Arsitektur
+
+```
+ Pengunjung / Admin (browser, Android)
+            |
+            v
+ Frontend statis di Vercel  (index.html, assets/, config.js)
+            |
+            |  POST JSON {action, token, payload}
+            |  Content-Type: text/plain  (menghindari preflight CORS)
+            v
+ Google Apps Script Web App  (apps-script/Code.gs)
+     |                |                    |
+     v                v                    v
+ Spreadsheet      Google Drive     Sumber sinkronisasi
+ (database)       (file SK/foto)   - Base44 agendasurat2026 (surat)
+                                   - Base44 arsipsk2026 (SK_Archive)
+                                   - Spreadsheet distribusi
+```
+
+Alur data:
+
+- Halaman publik memanggil action `publicData` (tanpa login) untuk statistik,
+  riwayat bulan berjalan/terpilih, arsip SK, dan pengumuman aktif.
+  Surat bersifat **Rahasia** dimasking di server sebelum dikirim.
+- Admin login per peran, menerima token bertanda tangan HMAC-SHA256
+  (berlaku 12 jam), lalu membaca/menulis data lewat action
+  `list` / `save` / `delete` / `uploadFile`. Hak tulis ditegakkan di server,
+  bukan hanya disembunyikan di tampilan.
+- Sinkronisasi harian (trigger Apps Script sekitar jam 06.00 WIB) menarik
+  data surat, distribusi, dan SK dari sumber-sumber di atas ke Spreadsheet
+  database, dengan dedupe agar tidak dobel.
+
+Agenda kegiatan ditampilkan dari aplikasi agenda eksternal
+(https://agendaumum07.vercel.app/) sebagai tautan/iframe dari frontend;
+backend ini tidak menyimpan data agenda.
+
+## Struktur repo
+
+```
+tatasurat-deploy/
+├── index.html                  # frontend (halaman publik + dashboard admin)
+├── config.js                   # API_URL backend Apps Script (diisi manual)
+├── vercel.json                 # konfigurasi hosting Vercel
+├── assets/                     # CSS/JS/gambar frontend
+├── apps-script/
+│   ├── Code.gs                 # backend lengkap, siap tempel/deploy
+│   ├── appsscript.json         # manifest Apps Script (zona waktu, scope, webapp)
+│   └── .clasp.json.example     # contoh konfigurasi clasp (opsional)
+└── README.md                   # dokumen ini
+```
+
+## Peran & hak akses
+
+Login memakai **satu kata sandi bersama per peran** (bukan akun per orang).
+Kata sandi diatur di Script Properties — lihat langkah deployment.
+Semua peran yang login boleh **membaca** (`list`) semua data; hak **menulis**
+(`save`/`delete`/`uploadFile`) dibatasi sebagai berikut:
+
+| Peran (role)         | Nama tampil          | Boleh menulis |
+|----------------------|----------------------|---------------|
+| `super_admin`        | Super Admin          | Semua collection |
+| `admin_masuk`        | Admin Surat Masuk    | `surat_masuk` |
+| `admin_keluar`       | Admin Surat Keluar   | `surat_keluar` |
+| `admin_distribusi`   | Admin Distribusi Surat | `distribusi`, `surat_distribusi`, `penerima` |
+| `admin_sk`           | Admin Arsip SK       | `arsip_sk` |
+| *(semua peran)*      | —                    | `pengumuman`, `pengaturan` |
+
+Upload file mengikuti peran yang sama: kategori `sk` hanya
+`super_admin`/`admin_sk`, kategori `foto_distribusi` hanya
+`super_admin`/`admin_distribusi`, kategori lain boleh peran login mana pun.
+
+## Kontrak API
+
+Endpoint adalah URL Web App Apps Script hasil deployment
+(`https://script.google.com/macros/s/.../exec`).
+
+- **POST** menerima JSON `{action, token, payload}`. Frontend mengirimnya
+  dengan `Content-Type: text/plain` agar browser tidak melakukan preflight
+  CORS — Apps Script Web App **tidak bisa memasang header CORS kustom**,
+  dan pola `text/plain` + mengikuti redirect Google adalah cara standar
+  yang didukung. Isi body tetap JSON.
+- **GET** mendukung `?action=ping` (cek hidup) dan `?action=publicData&bulan=YYYY-MM`
+  (kemudahan debug; frontend resmi memakai POST).
+- Respons selalu JSON: `{ok: true, data: ...}` atau `{ok: false, error: "..."}`.
+
+| Action       | Token | Payload | Data balasan |
+|--------------|-------|---------|--------------|
+| `ping`       | tidak | — | `{nama: "TataSurat API", waktu}` |
+| `publicData` | tidak | `{bulan: "YYYY-MM"}` | lihat di bawah |
+| `login`      | tidak | `{role, password}` | `{token, role, namaRole}` |
+| `list`       | ya    | `{collection}` | array record collection itu |
+| `save`       | ya    | `{collection, record}` | record tersimpan (upsert per `id`; `id` kosong dibuatkan UUID) |
+| `delete`     | ya    | `{collection, id}` | `{deleted: true, id, collection}` |
+| `uploadFile` | ya    | `{nama, mime, base64, kategori}` | `{fileId, url, kategori}` |
+
+`publicData` mengembalikan:
+
+```json
+{
+  "bulan": "2026-12",
+  "pengaturan": {"judul": "...", "subjudul": "..."},
+  "statistik": {"suratMasuk": 0, "suratKeluar": 0, "distribusi": 0, "sk": 0},
+  "suratMasuk": [ ... ],
+  "suratKeluar": [ ... ],
+  "distribusi": [ ... ],
+  "arsipSk": [ ... ],
+  "pengumuman": [ ... ],
+  "sinkronisasi": {
+    "surat":      {"waktu": "...", "keterangan": "..."},
+    "distribusi": {"waktu": "...", "keterangan": "..."},
+    "sk":         {"waktu": "...", "keterangan": "..."}
+  }
+}
+```
+
+Catatan perilaku `publicData`:
+
+- `suratMasuk`, `suratKeluar`, `distribusi` hanya berisi **bulan yang
+  diminta** (surat masuk menurut `tanggalTerima`, surat keluar menurut
+  `tanggalKirim`, distribusi menurut `tanggal`; bila kosong memakai
+  `tanggalSurat`). `statistik` menghitung total seluruh data, termasuk `sk` yang
+  menghitung seluruh arsip SK.
+- `arsipSk` berisi **semua** SK; `pengumuman` hanya yang `aktif`.
+- Surat dengan `sifat: "Rahasia"` dimasking: `perihal` dan
+  `pengirim`/`tujuan` menjadi `"Surat rahasia"`, `lampiranUrl` dikosongkan.
+- `sinkronisasi.*` bernilai `null` bila sinkronisasi itu belum pernah jalan.
+
+`uploadFile`: file disimpan ke folder Drive (subfolder per kategori:
+`SK`, `Foto Distribusi`, atau nama kategori lain). Kategori `sk` dibuat
+**anyone-with-link (view)** agar PDF bisa dibuka publik dari halaman arsip;
+`foto_distribusi` dan kategori lain **tetap privat**. Ukuran maksimal
+sekitar 10 MB per file.
+
+### Collection & field (sheet database)
+
+Satu collection = satu sheet, header camelCase persis seperti ini.
+Sheet dibuat otomatis oleh `setup()`; header yang kurang ditambahkan
+tanpa menghapus data yang sudah ada. Tanggal disimpan teks `YYYY-MM-DD`,
+`id` berupa UUID.
+
+| Collection | Sheet | Field |
+|------------|-------|-------|
+| `surat_masuk` | Surat Masuk | `id, nomorSurat, tanggalSurat, tanggalTerima, pengirim, perihal, ditujukan, status, sifat, lampiranUrl, createdAt, updatedAt` |
+| `surat_keluar` | Surat Keluar | `id, nomorSurat, tanggalSurat, tanggalKirim, tujuan, perihal, status, sifat, lampiranUrl, createdAt, updatedAt` |
+| `surat_distribusi` | Surat Distribusi | `id, nomorSurat, tanggalSurat, perihal, suratKeluarId, fotoUrl, petugasPengirim, catatan, createdAt, updatedAt` |
+| `distribusi` | Distribusi | `id, suratDistribusiId, nomorSurat, judulSurat, tanggal, namaPenerima, jabatan, instansiPenerima, petugasPengirim, status, lampiranUrl, createdAt, updatedAt` |
+| `arsip_sk` | Arsip SK | `id, nomorSk, tanggalSk, judul, kategori, pdfUrl, createdAt, updatedAt` |
+| `pengumuman` | Pengumuman | `id, judul, isi, tanggal, aktif, createdAt, updatedAt` |
+| `penerima` | Penerima | `id, nama, jabatan, instansi, keterangan, createdAt, updatedAt` |
+| `pengaturan` | Pengaturan | `id, judul, subjudul, updatedAt` (singleton: satu baris) |
+
+Ditambah sheet **Sinkronisasi** (`kunci, waktu, keterangan`) untuk status
+sinkronisasi terakhir per sumber (`surat`, `distribusi`, `sk`).
+
+---
+
+## Deployment
+
+Urutan yang disarankan: **1) backend Apps Script → 2) isi `API_URL` →
+3) Vercel → 4) GitHub** (repo GitHub sebenarnya dibuat sebelum import ke
+Vercel; langkah 3 dan 4 saling terkait), lalu **5) sinkronisasi**.
+
+### 1. Backend Google Apps Script
+
+Cara manual (tanpa install apa pun):
+
+1. Buka https://script.google.com/ dengan akun Google pengelola TataSurat,
+   klik **New project**, beri nama misalnya `TataSurat API`.
+2. Hapus isi file `Code.gs` bawaan, lalu tempel seluruh isi
+   `apps-script/Code.gs` dari repo ini.
+3. Tampilkan file manifest: **Project Settings** (ikon gerigi) → centang
+   **Show "appsscript.json" manifest file in editor**. Buka `appsscript.json`
+   dan ganti isinya dengan isi `apps-script/appsscript.json` dari repo ini.
+   Manifest ini mengatur zona waktu `Asia/Jakarta`, Web App berjalan sebagai
+   pemilik (`USER_DEPLOYING`) dan bisa diakses siapa saja
+   (`ANYONE_ANONYMOUS` — halaman publik memang tanpa login; data admin tetap
+   dilindungi token), serta scope Spreadsheet, Drive, dan permintaan
+   eksternal (untuk sinkronisasi Base44).
+4. Atur **Script Properties**: Project Settings → **Script Properties** →
+   **Add script property**, isi satu per satu:
+
+   | Property | Wajib? | Isi |
+   |----------|--------|-----|
+   | `PASS_SUPER_ADMIN` | wajib | Kata sandi Super Admin (pilih sendiri, jangan pakai kata sandi akun Google) |
+   | `PASS_ADMIN_MASUK` | wajib | Kata sandi Admin Surat Masuk |
+   | `PASS_ADMIN_KELUAR` | wajib | Kata sandi Admin Surat Keluar |
+   | `PASS_ADMIN_DISTRIBUSI` | wajib | Kata sandi Admin Distribusi Surat |
+   | `PASS_ADMIN_SK` | wajib | Kata sandi Admin Arsip SK |
+   | `SESSION_SECRET` | opsional | Rahasia penanda tangan token; bila kosong dibuat otomatis dan disimpan saat login pertama |
+   | `SPREADSHEET_ID` | opsional | ID spreadsheet database; kosong = memakai spreadsheet surat yang sudah terhubung |
+   | `DRIVE_FOLDER_ID` | opsional | ID folder Drive untuk file SK/foto; kosong = memakai folder SK yang sudah terhubung |
+   | `DISTRIBUSI_SPREADSHEET_ID` | opsional | ID spreadsheet distribusi sumber; kosong = memakai spreadsheet "E DISTRIBUSI SURAT 2026 OK" yang sudah terhubung |
+
+   Kata sandi **tidak punya nilai bawaan** di kode: peran yang kata sandinya
+   belum diatur tidak bisa login, dan pesan errornya menyebut property mana
+   yang kurang. Jangan pernah menulis kata sandi asli ke kode atau repo.
+5. Jalankan `setup()` sekali: di editor, pilih fungsi `setup` pada dropdown
+   lalu klik **Run**. Google akan meminta otorisasi (Spreadsheet, Drive,
+   permintaan eksternal) — setujui dengan akun pengelola. `setup()` membuat
+   semua sheet + header, mengisi judul/subjudul bawaan, dan melaporkan di
+   **Execution log** property mana yang belum diatur.
+6. Deploy sebagai Web App: **Deploy → New deployment → Web app**, atur
+   *Execute as:* **Me** dan *Who has access:* **Anyone**, lalu **Deploy**.
+7. Salin **Web app URL** (`https://script.google.com/macros/s/.../exec`).
+   URL inilah yang diisi ke `config.js` pada langkah 2.
+8. Uji cepat: buka `<URL>?action=ping` di browser — harus tampil JSON
+   `{"ok":true,"data":{"nama":"TataSurat API",...}}`.
+
+> **Penting setiap mengubah `Code.gs`:** perubahan tidak langsung berlaku di
+> URL yang sama. Buka **Deploy → Manage deployments → Edit (pensil) →
+> Version: New version → Deploy**. URL tetap sama, isinya yang diperbarui.
+
+#### Alternatif: clasp (command line)
+
+Untuk yang nyaman dengan terminal, [clasp](https://github.com/google/clasp)
+bisa mendorong kode dari repo ini ke proyek Apps Script:
+
+```bash
+npm install -g @google/clasp
+clasp login                      # login Google Anda sendiri di browser
+cp apps-script/.clasp.json.example .clasp.json
+# edit .clasp.json: isi scriptId dari Project Settings proyek Apps Script
+# (atau buat proyek baru: clasp create --type webapp --rootDir apps-script)
+clasp push                       # unggah Code.gs + appsscript.json
+clasp deploy                     # buat deployment Web App, salin URL-nya
+```
+
+Catatan: clasp membutuhkan login akun Google pengelola sendiri dan API
+Apps Script harus diaktifkan di https://script.google.com/home/usersettings
+("Google Apps Script API" → On). Script Properties tetap diatur manual di
+editor (langkah 4 di atas) — clasp tidak mengaturnya. Jangan commit
+`.clasp.json` asli ke repo publik; tambahkan ke `.gitignore`.
+
+### 2. Isi API_URL di config.js
+
+Buka `config.js` di root repo dan isi `API_URL` dengan Web app URL dari
+langkah 1.7:
+
+```js
+window.TATASURAT_CONFIG = {
+  API_URL: "https://script.google.com/macros/s/XXXX/exec"
+};
+```
+
+(Sesuaikan dengan format persis yang ada di file `config.js` repo ini —
+intinya hanya mengganti nilai URL-nya.)
+
+### 3. Frontend di Vercel
+
+1. Pastikan repo sudah ada di GitHub (langkah 4).
+2. Buka https://vercel.com/ → **Add New → Project** → **Import** repo
+   TataSurat dari GitHub.
+3. Framework Preset: **Other**. Build Command dan Output Directory
+   dikosongkan (situs statis apa adanya dari root repo).
+4. Klik **Deploy**. Setelah selesai, Vercel memberi URL publik
+   (mis. `https://tatasurat.vercel.app`) — itulah alamat TataSurat.
+5. Setiap `git push` ke branch utama akan men-deploy ulang frontend
+   secara otomatis. Mengubah backend Apps Script **tidak** lewat Vercel;
+   ikuti catatan "New version" pada langkah 1.
+
+### 4. GitHub
+
+1. Buat repo baru di GitHub (boleh privat), misalnya `tatasurat`.
+2. Dari folder repo ini:
+
+   ```bash
+   git init
+   git add .
+   git commit -m "TataSurat: frontend Vercel + backend Apps Script"
+   git branch -M main
+   git remote add origin https://github.com/<akun>/tatasurat.git
+   git push -u origin main
+   ```
+
+3. Periksa sebelum push: tidak ada kata sandi di file mana pun
+   (`grep -ri "PASS_" .` hanya boleh menemukan *nama* property di
+   `Code.gs`/README, bukan isinya), dan `.clasp.json` asli tidak ikut.
+
+### 5. Sinkronisasi & trigger harian
+
+Backend menyediakan tiga fungsi sinkronisasi (dijalankan manual dari editor
+atau oleh trigger, **bukan** action publik):
+
+| Fungsi | Sumber | Tujuan | Dedupe |
+|--------|--------|--------|--------|
+| `sinkronSuratBase44()` | Base44 https://agendasurat2026.base44.app/ | `surat_masuk`, `surat_keluar` | `nomorSurat` + `tanggalSurat` |
+| `sinkronSkBase44()` | Base44 https://arsipsk2026.base44.app/arsip, entitas `SK_Archive` | `arsip_sk` | `nomorSk` |
+| `sinkronDistribusiSheet()` | Spreadsheet "E DISTRIBUSI SURAT 2026 OK", tab `Distribusi` + `Master Surat` (URL foto digabung per Nomor Surat) | `surat_distribusi`, `distribusi` | master: `nomorSurat`+`tanggalSurat`; distribusi: `nomorSurat`+`tanggal`+`namaPenerima` |
+
+Record yang kuncinya sama diperbarui (upsert), bukan diduplikat; record
+manual yang tidak ada di sumber tidak dihapus. Hasil tiap sinkronisasi
+dicatat di sheet **Sinkronisasi** dan tampil di halaman publik sebagai
+status sinkron terakhir. Kegagalan (mis. sumber tidak terjangkau) dicatat
+sebagai keterangan `Gagal: ...` dan tidak menghentikan sinkronisasi lain.
+
+Aktifkan jadwal harian sekali saja dari editor Apps Script: jalankan fungsi
+**`buatTriggerHarian()`**. Trigger dibuat sekitar jam 06.00 WIB
+(zona waktu proyek Asia/Jakarta): surat 06.00, distribusi 06.20, SK 06.40.
+Menjalankannya lagi akan mengganti trigger lama, bukan menumpuk.
+
+Disarankan menjalankan ketiga fungsi sinkronisasi **sekali manual** setelah
+`setup()` untuk mengisi data awal dan memastikan tidak ada error, sebelum
+mengandalkan trigger.
+
+> **Perlu dicek sekali oleh pengelola — nama entitas surat di Base44.**
+> Entitas SK (`SK_Archive`) sudah terverifikasi dari versi Muse TataSurat,
+> tetapi nama entitas surat di aplikasi agendasurat2026 **belum terverifikasi**
+> saat backend ini ditulis, jadi tidak dikarang di kode. Cara mengeceknya:
+> buka https://agendasurat2026.base44.app/, buka DevTools browser
+> (F12) → tab **Network**, muat ulang halaman, cari permintaan ke
+> `/api/entities/<NamaEntitas>`. Lalu isi konstanta di bagian atas
+> `Code.gs`: `BASE44_SURAT_ENTITY` bila surat masuk/keluar satu entitas
+> (dibedakan field jenis/tipe), atau `BASE44_SURAT_ENTITY_MASUK` /
+> `BASE44_SURAT_ENTITY_KELUAR` bila entitasnya terpisah. Deploy versi baru
+> (langkah 1, catatan penting), lalu jalankan `sinkronSuratBase44()` manual
+> sekali dan periksa Execution log + sheet Surat Masuk/Keluar.
+> Selama konstanta itu kosong, sinkronisasi surat hanya mencatat status
+> "Belum dikonfigurasi" dan tidak mengimpor apa pun — data surat tetap bisa
+> diinput manual lewat dashboard.
+
+### 6. Keamanan kata sandi & akses
+
+- Kata sandi peran hanya hidup di **Script Properties** proyek Apps Script.
+  Jangan menuliskannya ke kode, README, repo GitHub, atau chat. Siapa pun
+  yang bisa membuka editor proyek Apps Script bisa melihat/menggantinya,
+  jadi batasi akses proyek itu ke pengelola tepercaya.
+- Ganti kata sandi = ubah nilai property-nya; berlaku seketika untuk login
+  berikutnya. Token yang sudah terbit tetap berlaku sampai kedaluwarsa
+  (maks. 12 jam). Untuk mencabut semua sesi seketika, ganti `SESSION_SECRET`
+  dengan nilai acak baru — semua token lama langsung tidak sah.
+- Web App sengaja `ANYONE_ANONYMOUS` agar halaman publik bisa membaca
+  `publicData` tanpa login. Yang bisa diakses tanpa token hanya `ping` dan
+  `publicData` (sudah dimasking untuk surat rahasia); semua baca-tulis admin
+  wajib token dan hak tulisnya dicek di server.
+- PDF SK yang diunggah lewat dashboard dibuat anyone-with-link agar publik
+  bisa membukanya — jangan unggah dokumen rahasia sebagai kategori `sk`.
+  Foto distribusi tetap privat di Drive; yang tampil ke publik hanya URL
+  lampiran yang memang berasal dari spreadsheet distribusi sumber.
+- Gunakan kata sandi berbeda untuk tiap peran, dan berbeda dari kata sandi
+  akun Google pengelola.
+
+### 7. Keterbatasan jujur (dibanding versi Muse)
+
+Versi mandiri ini fungsional setara untuk pemakaian sehari-hari, tetapi ada
+perbedaan yang perlu diketahui:
+
+- **Tidak real-time.** Data publik diambil saat halaman dibuka; perubahan
+  admin/sinkronisasi baru terlihat setelah halaman dimuat ulang. Apps Script
+  juga punya jeda mulai (*cold start*) beberapa detik pada panggilan pertama.
+- **Spreadsheet sebagai database** punya batas: ribuan–puluhan ribu baris
+  masih nyaman, tetapi jauh di atas itu `publicData`/`list` akan melambat
+  karena seluruh sheet dibaca. Tidak ada transaksi; penulisan bersamaan
+  diantrikan dengan lock sederhana.
+- **Autentikasi per peran, bukan per orang.** Satu kata sandi bersama per
+  peran berarti tidak ada jejak audit "siapa mengubah apa", dan mengganti
+  kata sandi berdampak ke semua pemegang peran itu. Token disimpan frontend
+  (localStorage), jadi keamanan sesi bergantung pada kebersihan browser admin.
+- **Kuota Apps Script** akun Google gratis berlaku (waktu eksekusi harian,
+  UrlFetch, email, dll.). Untuk volume tata usaha kampus ini longgar, tetapi
+  sinkronisasi yang sangat sering/besar bisa menabrak kuota.
+- **Sinkronisasi bergantung pada sumber eksternal.** Bila aplikasi Base44
+  sumber berubah nama entitas/field atau spreadsheet distribusi berubah nama
+  tab/kolom, sinkronisasi terkait akan gagal dan mencatatnya di status —
+  perlu penyesuaian konstanta/alias di `Code.gs`. Nama entitas surat Base44
+  khususnya masih perlu diverifikasi sekali (lihat langkah 5).
+- **Upload file** dibatasi ±10 MB per file oleh jalur base64; PDF SK besar
+  perlu dikompres dulu atau diunggah manual ke folder Drive lalu URL-nya
+  ditempel di dashboard.
+- Fitur yang di versi Muse ditangani platform (mis. pengelolaan pengguna,
+  riwayat perubahan, backup otomatis) di sini menjadi tanggung jawab
+  pengelola: backup = salin Spreadsheet & folder Drive secara berkala,
+  dan riwayat versi kode = GitHub.
+
+## Pemecahan masalah singkat
+
+| Gejala | Kemungkinan sebab & perbaikan |
+|--------|-------------------------------|
+| Login gagal "belum diatur" | Script Property kata sandi peran itu belum diisi (langkah 1.4). |
+| Login gagal "kata sandi salah" | Peran/kata sandi tidak cocok; periksa tidak ada spasi ekstra saat mengisi property. |
+| Halaman publik kosong / error CORS | `API_URL` di `config.js` salah, atau Web App belum di-deploy "Anyone". Uji `<API_URL>?action=ping`. Pastikan frontend mengirim `text/plain`. |
+| Ubah `Code.gs` tapi perilaku tidak berubah | Belum deploy **New version** (Deploy → Manage deployments → Edit → Version: New version). |
+| `publicData` kosong padahal sheet terisi | Bulan yang diminta tidak cocok dengan tanggal data, atau sheet belum dibuat — jalankan `setup()`. |
+| Sinkronisasi surat "Belum dikonfigurasi" | Konstanta entitas Base44 belum diisi — lihat langkah 5. |
+| Sinkronisasi gagal HTTP 404/500 | Nama entitas/tab sumber berubah; cek Execution log Apps Script dan status di sheet Sinkronisasi. |
+| Upload SK tidak bisa dibuka publik | File lama sebelum aturan sharing; unggah ulang lewat dashboard kategori `sk`, atau ubah sharing file di Drive menjadi anyone-with-link. |
+
+## Checklist go-live
+
+- [ ] Script Properties kata sandi kelima peran terisi
+- [ ] `setup()` dijalankan, sheet terbentuk, log bersih
+- [ ] Web App ter-deploy (Anyone), `?action=ping` menjawab JSON
+- [ ] `API_URL` di `config.js` terisi URL Web App
+- [ ] Repo ter-push ke GitHub (tanpa kata sandi, tanpa `.clasp.json` asli)
+- [ ] Vercel terhubung ke repo, URL publik membuka halaman TataSurat
+- [ ] Login kelima peran dicoba; hak tulis tiap peran sesuai tabel
+- [ ] Nama entitas surat Base44 terverifikasi & konstanta terisi
+- [ ] Ketiga sinkronisasi dijalankan manual sekali, hasil & status dicek
+- [ ] `buatTriggerHarian()` dijalankan untuk jadwal 06.00-an WIB

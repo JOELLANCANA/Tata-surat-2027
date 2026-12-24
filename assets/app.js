@@ -1,0 +1,1045 @@
+"use strict";
+/* TataSurat — frontend statis portabel (vanilla JS, tanpa dependensi).
+   Backend: Google Apps Script Web App, POST text/plain JSON {action,token,payload}.
+   API_URL kosong di config.js = Mode Demo (localStorage). */
+const CFG = window.TATASURAT_CONFIG || {};
+const API_URL = (CFG.API_URL || "").trim();
+const DEMO = !API_URL;
+const LOGO = "https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png";
+const NAMA_INSTANSI = CFG.NAMA_INSTANSI || "UIN Ar-Raniry Banda Aceh";
+
+const ROLES = {
+  super_admin: "Super Admin",
+  admin_masuk: "Admin Surat Masuk",
+  admin_keluar: "Admin Surat Keluar",
+  admin_distribusi: "Admin Distribusi Surat",
+  admin_sk: "Admin Arsip SK"
+};
+const FAKULTAS = ["Fakultas Syariah dan Hukum","Fakultas Tarbiyah dan Keguruan","Fakultas Ushuluddin dan Filsafat","Fakultas Dakwah dan Komunikasi","Fakultas Adab dan Humaniora","Fakultas Ekonomi dan Bisnis Islam","Fakultas Sains dan Teknologi","Fakultas Psikologi","Fakultas Ilmu Sosial dan Ilmu Pemerintahan","Fakultas Kedokteran"];
+const UNIT = ["Pascasarjana","Rektorat","Biro AUPK","Biro AAKK","SPI","LP2M","LPM","UPT Perpustakaan","PTIPD","Pengembangan Bahasa","Layanan Internasional","Ma'had Al-Jami'ah","Pengembangan Bisnis","Percetakan","Pusat Halal"];
+const STATUS_SURAT = ["Diterima","Diproses","Didisposisikan","Selesai","Diarsipkan"];
+const STATUS_KELUAR = ["Draf","Ditandatangani","Terkirim","Selesai","Diarsipkan"];
+const STATUS_DISTRIBUSI = ["Menunggu","Terkirim","Diterima","Selesai"];
+const SIFAT = ["Biasa","Penting","Segera","Rahasia"];
+const KATEGORI_SK = ["Pengangkatan","Pemberhentian","Penetapan","Tugas","Lainnya"];
+
+/* Hari libur nasional & cuti bersama mengikuti SKB 3 Menteri; daftar ini
+   perlu diperbarui setiap tahun mengikuti SKB terbaru. Hanya tanggal yang
+   pasti yang dicantumkan. Format kunci: YYYY-MM-DD. */
+const HARI_LIBUR = {
+  "2026-01-01":"Tahun Baru 2026 Masehi",
+  "2026-01-16":"Isra Mikraj Nabi Muhammad SAW",
+  "2026-02-17":"Tahun Baru Imlek 2577 Kongzili",
+  "2026-03-19":"Hari Suci Nyepi Tahun Baru Saka 1948",
+  "2026-03-20":"Hari Raya Idulfitri 1447 H",
+  "2026-03-21":"Hari Raya Idulfitri 1447 H",
+  "2026-04-03":"Wafat Yesus Kristus (Jumat Agung)",
+  "2026-04-05":"Kebangkitan Yesus Kristus (Paskah)",
+  "2026-05-01":"Hari Buruh Internasional",
+  "2026-05-14":"Kenaikan Yesus Kristus",
+  "2026-05-27":"Hari Raya Iduladha 1447 H",
+  "2026-05-31":"Hari Raya Waisak 2570 BE",
+  "2026-06-01":"Hari Lahir Pancasila",
+  "2026-06-16":"Tahun Baru Islam 1448 H",
+  "2026-08-17":"Hari Kemerdekaan Republik Indonesia",
+  "2026-08-25":"Maulid Nabi Muhammad SAW",
+  "2026-12-24":"Cuti Bersama Hari Raya Natal",
+  "2026-12-25":"Hari Raya Natal",
+  "2027-01-01":"Tahun Baru 2027 Masehi",
+  "2027-01-05":"Isra Mikraj Nabi Muhammad SAW",
+  "2027-05-01":"Hari Buruh Internasional",
+  "2027-06-01":"Hari Lahir Pancasila",
+  "2027-08-17":"Hari Kemerdekaan Republik Indonesia",
+  "2027-12-25":"Hari Raya Natal"
+};
+
+const state = {
+  token: sessionStorage.getItem("tatasurat_token") || "",
+  role: sessionStorage.getItem("tatasurat_role") || "",
+  namaRole: sessionStorage.getItem("tatasurat_namaRole") || "",
+  publik: null,
+  riwayatTab: "masuk",
+  calCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  dashView: "ringkasan",
+  cache: {},           // collection -> rows (dashboard)
+  editId: {},          // collection -> id yang sedang diedit
+  suratDistribusiAktif: null
+};
+
+/* ---------- Util ---------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = () => "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+const bulanIni = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const hariIni = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+function tglIndo(iso) {
+  if (!iso) return "-";
+  const d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+  if (isNaN(d)) return esc(iso);
+  return d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+}
+function tglSingkat(iso) {
+  if (!iso) return "-";
+  const d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+  return isNaN(d) ? esc(iso) : d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+}
+function waktuIndo(v) {
+  if (!v) return "-";
+  if (typeof v === "object") v = v.waktu || v.keterangan || "";
+  const d = new Date(v);
+  return isNaN(d) ? String(v) : d.toLocaleString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB";
+}
+let toastTimer;
+function toast(msg, isError) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast" + (isError ? " error" : ""); t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+function openModal(title, bodyHtml, footHtml, wide) {
+  $("#modalTitle").textContent = title;
+  $("#modalBody").innerHTML = bodyHtml;
+  $("#modalFoot").innerHTML = footHtml || '<button type="button" class="btn btn-outline" data-close-modal>Tutup</button>';
+  $(".modal").classList.toggle("wide", !!wide);
+  $("#modalBackdrop").hidden = false;
+}
+function closeModal() { $("#modalBackdrop").hidden = true; $("#modalBody").innerHTML = ""; }
+document.addEventListener("click", e => {
+  if (e.target.closest("[data-close-modal]") || e.target === $("#modalBackdrop")) closeModal();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+/* ---------- Mode Demo: data contoh di localStorage ---------- */
+const DEMO_KEY = "tatasurat_demo_v1";
+function seedDemo() {
+  const b = bulanIni(), t = hariIni();
+  const d = n => b + "-" + String(Math.min(n, 28)).padStart(2, "0");
+  return {
+    surat_masuk: [
+      { id: "demo-sm-1", nomorSurat: "B-101/Un.08/PP.00.9/" + b, tanggalSurat: d(2), tanggalTerima: d(3), pengirim: "Fakultas Syariah dan Hukum", perihal: "Permohonan persetujuan kegiatan seminar nasional", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diproses", sifat: "Biasa", lampiranUrl: "" },
+      { id: "demo-sm-2", nomorSurat: "B-102/Un.08/KP.01/" + b, tanggalSurat: d(5), tanggalTerima: d(6), pengirim: "Biro AUPK", perihal: "Undangan rapat koordinasi kepegawaian", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Didisposisikan", sifat: "Penting", lampiranUrl: "" },
+      { id: "demo-sm-3", nomorSurat: "RHS-01/" + b, tanggalSurat: d(7), tanggalTerima: d(7), pengirim: "SPI", perihal: "Dokumen pemeriksaan internal", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diterima", sifat: "Rahasia", lampiranUrl: "" }
+    ],
+    surat_keluar: [
+      { id: "demo-sk-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, tanggalSurat: d(4), tanggalKirim: d(5), tujuan: "Seluruh Fakultas dan Unit", perihal: "Edaran pelaksanaan apel pagi dan disiplin kerja", status: "Terkirim", sifat: "Biasa", lampiranUrl: "" },
+      { id: "demo-sk-2", nomorSurat: "B-202/Un.08/R/PP.00/" + b, tanggalSurat: d(9), tanggalKirim: "", tujuan: "Kementerian Agama RI", perihal: "Laporan capaian kinerja triwulan", status: "Ditandatangani", sifat: "Penting", lampiranUrl: "" }
+    ],
+    surat_distribusi: [
+      { id: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, tanggalSurat: d(4), perihal: "Edaran pelaksanaan apel pagi dan disiplin kerja", suratKeluarId: "demo-sk-1", fotoUrl: "", petugasPengirim: "Irfani", catatan: "" }
+    ],
+    distribusi: [
+      { id: "demo-d-1", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Dekan Fakultas Syariah dan Hukum", jabatan: "Dekan", instansiPenerima: "Fakultas Syariah dan Hukum", petugasPengirim: "Irfani", status: "Diterima", lampiranUrl: "" },
+      { id: "demo-d-2", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansiPenerima: "UPT Perpustakaan", petugasPengirim: "Irfani", status: "Terkirim", lampiranUrl: "" }
+    ],
+    arsip_sk: [
+      { id: "demo-ask-1", nomorSk: "SK-001/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(3), judul: "Penetapan panitia wisuda sarjana", kategori: "Penetapan", pdfUrl: CFG.LINK_DRIVE_SK || "" },
+      { id: "demo-ask-2", nomorSk: "SK-002/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(8), judul: "Pengangkatan tim penyusun borang akreditasi", kategori: "Pengangkatan", pdfUrl: CFG.LINK_DRIVE_SK || "" }
+    ],
+    pengumuman: [
+      { id: "demo-p-1", judul: "Layanan persuratan", isi: "Pengajuan surat masuk dan keluar dilayani pada hari kerja pukul 08.00–16.30 WIB di Bagian Tata Usaha Rektorat.", tanggal: t, aktif: true }
+    ],
+    penerima: [
+      { id: "demo-r-1", nama: "Dekan Fakultas Syariah dan Hukum", jabatan: "Dekan", instansi: "Fakultas Syariah dan Hukum", keterangan: "" },
+      { id: "demo-r-2", nama: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansi: "UPT Perpustakaan", keterangan: "" },
+      { id: "demo-r-3", nama: "Direktur Pascasarjana", jabatan: "Direktur", instansi: "Pascasarjana", keterangan: "" }
+    ],
+    pengaturan: [{ id: "utama", judul: CFG.JUDUL || "Manajemen Tata Persuratan", subjudul: CFG.SUBJUDUL || "" }]
+  };
+}
+function demoDb() {
+  try {
+    const raw = localStorage.getItem(DEMO_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) { /* abaikan */ }
+  const db = seedDemo();
+  try { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); } catch (e) { /* abaikan */ }
+  return db;
+}
+function demoSave(db) { try { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); } catch (e) { /* abaikan */ } }
+const DATE_FIELD = { surat_masuk: "tanggalTerima", surat_keluar: "tanggalSurat", distribusi: "tanggal", surat_distribusi: "tanggalSurat", arsip_sk: "tanggalSk", pengumuman: "tanggal" };
+function filterRows(rows, collection, cari, bulan) {
+  let out = rows.slice();
+  const df = DATE_FIELD[collection];
+  if (bulan && df) out = out.filter(r => String(r[df] || r.tanggalSurat || "").slice(0, 7) === bulan);
+  if (cari) {
+    const q = cari.toLowerCase();
+    out = out.filter(r => Object.values(r).join(" ").toLowerCase().includes(q));
+  }
+  out.sort((a, b2) => String(b2[df] || b2.tanggalSurat || "").localeCompare(String(a[df] || a.tanggalSurat || "")));
+  return out;
+}
+function demoApi(action, payload) {
+  const db = demoDb(); payload = payload || {};
+  if (action === "ping") return { nama: "TataSurat (Demo)", waktu: new Date().toISOString() };
+  if (action === "login") {
+    if (payload.password !== "demo") throw new Error("Kata sandi demo salah. Gunakan kata sandi: demo");
+    if (!ROLES[payload.role]) throw new Error("Peran tidak dikenal.");
+    return { token: "demo-token", role: payload.role, namaRole: ROLES[payload.role] };
+  }
+  if (action === "publicData") {
+    const bulan = payload.bulan || bulanIni();
+    const peng = db.pengaturan[0] || {};
+    return {
+      pengaturan: { judul: peng.judul || CFG.JUDUL, subjudul: peng.subjudul || CFG.SUBJUDUL },
+      statistik: { suratMasuk: db.surat_masuk.length, suratKeluar: db.surat_keluar.length, distribusi: db.distribusi.length, sk: db.arsip_sk.length },
+      suratMasuk: filterRows(db.surat_masuk, "surat_masuk", "", bulan),
+      suratKeluar: filterRows(db.surat_keluar, "surat_keluar", "", bulan),
+      distribusi: filterRows(db.distribusi, "distribusi", "", bulan),
+      arsipSk: filterRows(db.arsip_sk, "arsip_sk", "", ""),
+      pengumuman: db.pengumuman.filter(p => p.aktif !== false && p.aktif !== "false"),
+      sinkronisasi: { surat: null, distribusi: null, sk: null }
+    };
+  }
+  if (action === "list") {
+    const rows = filterRows(db[payload.collection] || [], payload.collection, payload.cari || "", payload.bulan || "");
+    return { rows: payload.limit ? rows.slice(0, payload.limit) : rows, total: rows.length };
+  }
+  if (action === "save") {
+    const col = payload.collection, rec = Object.assign({}, payload.record);
+    if (!db[col]) db[col] = [];
+    if (col === "pengaturan") rec.id = "utama";
+    if (!rec.id) { rec.id = uid(); db[col].push(rec); }
+    else {
+      const i = db[col].findIndex(r => r.id === rec.id);
+      if (i >= 0) db[col][i] = Object.assign({}, db[col][i], rec); else db[col].push(rec);
+    }
+    demoSave(db); return { record: rec };
+  }
+  if (action === "delete") {
+    db[payload.collection] = (db[payload.collection] || []).filter(r => r.id !== payload.id);
+    demoSave(db); return { id: payload.id };
+  }
+  if (action === "uploadFile") {
+    return { fileId: "demo-" + uid(), url: "data:" + (payload.mime || "application/octet-stream") + ";base64," + (payload.base64 || "") };
+  }
+  throw new Error("Action tidak dikenal: " + action);
+}
+
+/* ---------- API backend Apps Script ---------- */
+async function api(action, payload) {
+  if (DEMO) return demoApi(action, payload);
+  let res;
+  try {
+    res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: action, token: state.token || "", payload: payload || {} })
+    });
+  } catch (e) { throw new Error("Tidak dapat menghubungi server. Periksa koneksi dan API_URL di config.js."); }
+  let json;
+  try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
+  if (!json || json.ok !== true) throw new Error((json && json.error) || "Permintaan gagal.");
+  return json.data;
+}
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] || "");
+    r.onerror = () => reject(new Error("Gagal membaca berkas."));
+    r.readAsDataURL(file);
+  });
+}
+async function uploadFile(file, kategori) {
+  const base64 = await fileToBase64(file);
+  return api("uploadFile", { nama: file.name, mime: file.type || "application/octet-stream", base64: base64, kategori: kategori });
+}
+
+/* ---------- Landing ---------- */
+const ICONS = {
+  masuk: '<svg viewBox="0 0 24 24"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  keluar: '<svg viewBox="0 0 24 24"><path d="M12 13V3m0 0 4 4m-4-4L8 7"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  sk: '<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>',
+  pengumuman: '<svg viewBox="0 0 24 24"><path d="M3 11v3l4 1 2 5h2l-2-5 9 3V6L7 10H3z"/><path d="M18 9a4 4 0 0 1 0 6"/></svg>',
+  agenda: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  login: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-5.5 8-5.5s6.5 1.5 8 5.5"/></svg>',
+  distribusi: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/></svg>',
+  ringkasan: '<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
+  penerima: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.8-5 6.5-5s5.5 1.5 6.5 5M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.3c1.6.7 2.7 2.2 3.2 4.7"/></svg>',
+  pengaturan: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>'
+};
+function renderQuick() {
+  const items = [
+    ["masuk", "Surat Masuk", "Riwayat bulan ini", "#riwayat", "masuk"],
+    ["keluar", "Surat Keluar", "Riwayat bulan ini", "#riwayat", "keluar"],
+    ["sk", "Arsip SK", "Cari & buka PDF", "#arsip-sk", ""],
+    ["pengumuman", "Pengumuman", "Info terbaru", "#pengumuman", ""],
+    ["agenda", "Agenda", "Kalender kegiatan", "#agenda", ""],
+    ["info", "Informasi", "Tentang layanan", "#informasi", ""],
+    ["login", "Login Admin", "Masuk dashboard", "", "login"]
+  ];
+  $("#quickGrid").innerHTML = items.map(i =>
+    '<button type="button" class="quick" data-quick="' + esc(i[4] || i[3]) + '" data-target="' + esc(i[3]) + '">' + ICONS[i[0]] + "<span>" + esc(i[1]) + "</span><small>" + esc(i[2]) + "</small></button>"
+  ).join("");
+  $$("#quickGrid .quick").forEach(b => b.addEventListener("click", () => {
+    const q = b.dataset.quick;
+    if (q === "login") return showLogin();
+    if (q === "masuk" || q === "keluar") setRiwayatTab(q);
+    const el = $(b.dataset.target); if (el) el.scrollIntoView({ behavior: "smooth" });
+  }));
+}
+function statCards(s) {
+  s = s || {};
+  const defs = [["suratMasuk", "Surat Masuk"], ["suratKeluar", "Surat Keluar"], ["distribusi", "Distribusi"], ["sk", "Arsip SK"]];
+  return defs.map(d => '<div class="stat"><b>' + esc(s[d[0]] == null ? "—" : Number(s[d[0]]).toLocaleString("id-ID")) + "</b><span>" + d[1] + "</span></div>").join("");
+}
+function badgeStatus(v) {
+  const s = String(v || "-");
+  const cls = /selesai|diterima|terkirim/i.test(s) ? "" : /menunggu|draf/i.test(s) ? "amber" : "grey";
+  return '<span class="badge ' + cls + '">' + esc(s) + "</span>";
+}
+function isRahasia(r) { return String(r.sifat || "").toLowerCase() === "rahasia"; }
+function renderRiwayat() {
+  const data = state.publik; if (!data) return;
+  const cari = ($("#riwayatCari").value || "").toLowerCase();
+  const masuk = state.riwayatTab === "masuk";
+  let rows = (masuk ? data.suratMasuk : data.suratKeluar) || [];
+  if (cari) rows = rows.filter(r => !isRahasia(r) && Object.values(r).join(" ").toLowerCase().includes(cari));
+  if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat pada bulan ini.</div>'; return; }
+  const head = masuk
+    ? "<tr><th>Tgl Terima</th><th>Nomor Surat</th><th>Pengirim</th><th>Perihal</th><th>Ditujukan</th><th>Status</th></tr>"
+    : "<tr><th>Tgl Surat</th><th>Nomor Surat</th><th>Tujuan</th><th>Perihal</th><th>Status</th></tr>";
+  const body = rows.map(r => {
+    if (isRahasia(r)) {
+      const tgl = masuk ? r.tanggalTerima : r.tanggalSurat;
+      return "<tr><td>" + tglSingkat(tgl) + '</td><td colspan="' + (masuk ? 4 : 3) + '"><span class="badge red">Surat rahasia</span></td><td>' + badgeStatus(r.status) + "</td></tr>";
+    }
+    const lamp = r.lampiranUrl ? ' <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "";
+    return masuk
+      ? "<tr><td>" + tglSingkat(r.tanggalTerima) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(r.pengirim) + "</td><td>" + esc(r.perihal) + lamp + "</td><td>" + esc(r.ditujukan) + "</td><td>" + badgeStatus(r.status) + "</td></tr>"
+      : "<tr><td>" + tglSingkat(r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(r.tujuan) + "</td><td>" + esc(r.perihal) + lamp + "</td><td>" + badgeStatus(r.status) + "</td></tr>";
+  }).join("");
+  $("#riwayatList").innerHTML = "<table><thead>" + head + "</thead><tbody>" + body + "</tbody></table>";
+}
+function setRiwayatTab(tab) {
+  state.riwayatTab = tab;
+  $$("[data-riwayat-tab]").forEach(b => b.classList.toggle("active", b.dataset.riwayatTab === tab));
+  renderRiwayat();
+}
+function renderDistribusiPublik() {
+  const data = state.publik; if (!data) return;
+  const cari = ($("#distribusiCari").value || "").toLowerCase();
+  let rows = data.distribusi || [];
+  if (cari) rows = rows.filter(r => Object.values(r).join(" ").toLowerCase().includes(cari));
+  if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada bulan ini.</div>'; return; }
+  $("#distribusiPublikList").innerHTML = "<table><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Status</th></tr></thead><tbody>" +
+    rows.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td><strong>" + esc(r.judulSurat || r.nomorSurat) + "</strong><br><span class='muted small'>" + esc(r.nomorSurat) + "</span></td><td>" + esc(r.namaPenerima) + (r.instansiPenerima ? "<br><span class='muted small'>" + esc(r.instansiPenerima) + "</span>" : "") + "</td><td>" + badgeStatus(r.status) + "</td></tr>").join("") +
+    "</tbody></table>";
+}
+function renderSkPublik() {
+  const data = state.publik; if (!data) return;
+  const cari = ($("#skCari").value || "").toLowerCase();
+  const bulan = $("#skBulan").value, tahun = $("#skTahun").value, kat = $("#skKategori").value;
+  let rows = data.arsipSk || [];
+  if (cari) rows = rows.filter(r => (r.nomorSk + " " + r.judul).toLowerCase().includes(cari));
+  if (bulan) rows = rows.filter(r => String(r.tanggalSk || "").slice(0, 7) === bulan);
+  if (tahun) rows = rows.filter(r => String(r.tanggalSk || "").slice(0, 4) === String(tahun));
+  if (kat) rows = rows.filter(r => r.kategori === kat);
+  if (!rows.length) { $("#skList").innerHTML = '<div class="empty">Tidak ada arsip SK yang cocok.</div>'; return; }
+  $("#skList").innerHTML = "<table><thead><tr><th>Tgl SK</th><th>Nomor SK</th><th>Judul</th><th>Kategori</th><th>Berkas</th></tr></thead><tbody>" +
+    rows.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td>" + esc(r.nomorSk) + "</td><td>" + esc(r.judul) + "</td><td>" + esc(r.kategori || "-") + "</td><td>" +
+      (r.pdfUrl ? '<a class="btn btn-outline btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Buka PDF</a>' : '<span class="muted">—</span>') + "</td></tr>").join("") +
+    "</tbody></table>";
+}
+function renderPengumumanPublik() {
+  const rows = (state.publik && state.publik.pengumuman) || [];
+  $("#pengumumanList").innerHTML = rows.length
+    ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
+    : '<p class="muted">Belum ada pengumuman.</p>';
+}
+async function loadPublik() {
+  const bulan = $("#riwayatBulan").value || bulanIni();
+  try {
+    const data = await api("publicData", { bulan: bulan });
+    /* Riwayat distribusi memakai pemilih bulannya sendiri; bila berbeda,
+       ambil sekali lagi untuk bulan distribusi. */
+    const bulanDist = $("#distribusiBulan").value || bulan;
+    if (bulanDist !== bulan) {
+      const d2 = await api("publicData", { bulan: bulanDist });
+      data.distribusi = d2.distribusi || [];
+    }
+    state.publik = data;
+    const peng = data.pengaturan || {};
+    if (peng.judul) { $("#heroJudul").textContent = peng.judul; $("#brandJudul").textContent = peng.judul; document.title = "TataSurat — " + peng.judul + " " + NAMA_INSTANSI; }
+    if (peng.subjudul) $("#heroSubjudul").textContent = peng.subjudul;
+    $("#heroStats").innerHTML = statCards(data.statistik);
+    const kats = Array.from(new Set((data.arsipSk || []).map(r => r.kategori).filter(Boolean).concat(KATEGORI_SK)));
+    const sel = $("#skKategori"), cur = sel.value;
+    sel.innerHTML = '<option value="">Semua</option>' + kats.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("");
+    sel.value = cur;
+    const s = data.sinkronisasi || {};
+    const bagian = [["surat", s.surat], ["distribusi", s.distribusi], ["SK", s.sk]].filter(x => x[1]);
+    $("#syncInfo").textContent = DEMO
+      ? "Mode Demo: data contoh lokal, belum ada sinkronisasi server."
+      : "Sinkronisasi terakhir: " + (bagian.length ? bagian.map(x => x[0] + " " + waktuIndo(x[1])).join(" · ") : "—");
+    renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik();
+  } catch (e) {
+    toast(e.message, true);
+    $("#pengumumanList").innerHTML = '<p class="muted">Gagal memuat data: ' + esc(e.message) + "</p>";
+  }
+}
+/* Kalender agenda */
+function renderCalendar() {
+  const cur = state.calCursor, y = cur.getFullYear(), m = cur.getMonth();
+  $("#calTitle").textContent = cur.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+  const first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay());
+  const today = hariIni();
+  let html = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"].map(d => '<div class="cal-dow">' + d + "</div>").join("");
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const hol = HARI_LIBUR[iso];
+    const cls = ["cal-day", d.getMonth() !== m ? "other" : "", d.getDay() === 0 ? "sunday" : "", hol ? "holiday" : "", iso === today ? "today" : ""].join(" ");
+    html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '"><span class="num">' + d.getDate() + "</span>" +
+      (hol ? '<span class="hol">' + esc(hol) + "</span>" : "") + "</button>";
+  }
+  $("#calendar").innerHTML = html;
+  $$("#calendar [data-cal-date]").forEach(b => b.addEventListener("click", () => {
+    const iso = b.dataset.calDate, hol = HARI_LIBUR[iso];
+    const d = new Date(iso + "T00:00:00");
+    const namaHari = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    openModal(namaHari,
+      (hol ? '<p><span class="badge red">Hari libur</span> <strong>' + esc(hol) + "</strong></p>"
+           : d.getDay() === 0 ? '<p><span class="badge red">Minggu</span> Hari libur mingguan.</p>'
+           : "<p>Hari kerja. Lihat kegiatan pada agenda lengkap.</p>"),
+      '<a class="btn btn-primary" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka Agenda Lengkap</a><button type="button" class="btn btn-outline" data-close-modal>Tutup</button>');
+  }));
+}
+/* Login */
+function showLogin() {
+  if (state.token && state.role) return showDashboard();
+  const opts = Object.keys(ROLES).map(r => '<option value="' + r + '">' + esc(ROLES[r]) + "</option>").join("");
+  openModal("Login Admin",
+    (DEMO ? '<div class="notice warn">Mode Demo — gunakan kata sandi <strong>demo</strong> untuk peran apa pun.</div>' : "") +
+    '<form id="loginForm" class="stack">' +
+    '<label>Peran<select name="role" required>' + opts + "</select></label>" +
+    '<label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>' +
+    '<button class="btn btn-primary" type="submit">Masuk</button></form>');
+  $("#loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector("button");
+    btn.disabled = true; btn.textContent = "Memeriksa…";
+    try {
+      const data = await api("login", { role: fd.get("role"), password: fd.get("password") });
+      state.token = data.token; state.role = data.role; state.namaRole = data.namaRole || ROLES[data.role] || data.role;
+      sessionStorage.setItem("tatasurat_token", state.token);
+      sessionStorage.setItem("tatasurat_role", state.role);
+      sessionStorage.setItem("tatasurat_namaRole", state.namaRole);
+      closeModal(); toast("Selamat datang, " + state.namaRole + ".");
+      showDashboard();
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Masuk"; }
+  });
+}
+
+/* ---------- Dashboard ---------- */
+const EDIT_MAP = {
+  super_admin: ["surat_masuk", "surat_keluar", "distribusi", "surat_distribusi", "arsip_sk", "pengumuman", "penerima", "pengaturan"],
+  admin_masuk: ["surat_masuk", "pengumuman", "pengaturan"],
+  admin_keluar: ["surat_keluar", "pengumuman", "pengaturan"],
+  admin_distribusi: ["distribusi", "surat_distribusi", "penerima", "pengumuman", "pengaturan"],
+  admin_sk: ["arsip_sk", "pengumuman", "pengaturan"]
+};
+const canEdit = col => (EDIT_MAP[state.role] || []).includes(col);
+const VIEWS = [
+  ["ringkasan", "Ringkasan", "ringkasan", null],
+  ["masuk", "Surat Masuk", "masuk", "surat_masuk"],
+  ["keluar", "Surat Keluar", "keluar", "surat_keluar"],
+  ["distribusi", "Buat Distribusi", "distribusi", "distribusi"],
+  ["arsip-distribusi", "Arsip Distribusi", "agenda", "distribusi"],
+  ["sk", "Arsip SK", "sk", "arsip_sk"],
+  ["pengumuman", "Pengumuman", "pengumuman", "pengumuman"],
+  ["penerima", "Data Penerima", "penerima", "penerima"],
+  ["pengaturan", "Pengaturan", "pengaturan", "pengaturan"]
+];
+function showDashboard() {
+  $("#landing").hidden = true; $("#dashboard").hidden = false;
+  $("#dashRoleLabel").textContent = state.namaRole || ROLES[state.role] || "Admin";
+  renderDashNav(); renderDashView(state.dashView || "ringkasan");
+  window.scrollTo(0, 0);
+}
+function showLanding() {
+  $("#dashboard").hidden = true; $("#landing").hidden = false;
+  loadPublik(); window.scrollTo(0, 0);
+}
+function renderDashNav() {
+  $("#dashNav").innerHTML = VIEWS.map(v =>
+    '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
+    "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>"
+  ).join("");
+  $$("#dashNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
+}
+async function fetchList(collection, cari, bulan) {
+  const data = await api("list", { collection: collection, cari: cari || "", bulan: bulan || "", limit: 500 });
+  state.cache[collection] = data.rows || [];
+  return state.cache[collection];
+}
+function options(list, selected, placeholder) {
+  return (placeholder ? '<option value="">' + esc(placeholder) + "</option>" : "") +
+    list.map(v => '<option value="' + esc(v) + '"' + (v === selected ? " selected" : "") + ">" + esc(v) + "</option>").join("");
+}
+function unitOptions(selected) {
+  const grp = (label, list) => '<optgroup label="' + label + '">' + list.map(v => '<option value="' + esc(v) + '"' + (v === selected ? " selected" : "") + ">" + esc(v) + "</option>").join("") + "</optgroup>";
+  return grp("Fakultas", FAKULTAS) + grp("Unit / Lembaga", UNIT);
+}
+function readOnlyNotice(col) {
+  return canEdit(col) ? "" : '<div class="notice warn">Peran Anda (' + esc(state.namaRole || ROLES[state.role] || "") + ") hanya dapat melihat bagian ini.</div>";
+}
+async function renderDashView(view) {
+  state.dashView = view; renderDashNav();
+  const main = $("#dashMain");
+  main.innerHTML = '<section class="card"><p class="muted">Memuat…</p></section>';
+  try {
+    if (view === "ringkasan") await viewRingkasan(main);
+    else if (view === "masuk") await viewSurat(main, "surat_masuk");
+    else if (view === "keluar") await viewSurat(main, "surat_keluar");
+    else if (view === "distribusi") await viewDistribusi(main);
+    else if (view === "arsip-distribusi") await viewArsipDistribusi(main);
+    else if (view === "sk") await viewSk(main);
+    else if (view === "pengumuman") await viewPengumuman(main);
+    else if (view === "penerima") await viewPenerima(main);
+    else if (view === "pengaturan") await viewPengaturan(main);
+  } catch (e) {
+    main.innerHTML = '<section class="card"><h2 class="section-title">Gagal memuat</h2><p>' + esc(e.message) + '</p><button class="btn btn-outline" id="dashRetry">Coba lagi</button></section>';
+    $("#dashRetry").addEventListener("click", () => renderDashView(view));
+    if (/token|sesi|login|unauthor/i.test(e.message)) { logout(false); toast("Sesi berakhir, silakan login kembali.", true); }
+  }
+}
+async function viewRingkasan(main) {
+  const data = await api("publicData", { bulan: bulanIni() });
+  const s = data.statistik || {};
+  main.innerHTML =
+    '<section class="card"><h2 class="section-title">Ringkasan</h2>' +
+    '<p class="muted">Masuk sebagai <strong>' + esc(state.namaRole || ROLES[state.role] || "") + "</strong>" + (DEMO ? " (Mode Demo)" : "") + ".</p>" +
+    '<div class="stats">' + statCards(s) + "</div>" +
+    '<div class="form-actions">' +
+    '<button class="btn btn-green" data-go="masuk">Input Surat Masuk</button>' +
+    '<button class="btn btn-green" data-go="keluar">Input Surat Keluar</button>' +
+    '<button class="btn btn-green" data-go="distribusi">Buat Distribusi</button>' +
+    '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
+    '<section class="card"><h2 class="section-title">Pengumuman Aktif</h2><div class="stack">' +
+    ((data.pengumuman || []).length
+      ? data.pengumuman.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
+      : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
+  $$("[data-go]", main).forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.go)));
+}
+/* Cetak: bukti tanda terima & laporan */
+function buktiHtml(jenis, r, labelRangkap) {
+  const masuk = jenis === "surat_masuk";
+  const baris = masuk
+    ? [["Nomor Surat", r.nomorSurat], ["Tanggal Surat", tglIndo(r.tanggalSurat)], ["Tanggal Terima", tglIndo(r.tanggalTerima)], ["Pengirim", r.pengirim], ["Perihal", r.perihal], ["Ditujukan", r.ditujukan], ["Sifat", r.sifat], ["Status", r.status]]
+    : [["Nomor Surat", r.nomorSurat], ["Tanggal Surat", tglIndo(r.tanggalSurat)], ["Tanggal Kirim", tglIndo(r.tanggalKirim)], ["Tujuan", r.tujuan], ["Perihal", r.perihal], ["Sifat", r.sifat], ["Status", r.status]];
+  return '<div class="bukti">' +
+    '<div class="bukti-kop"><img src="' + LOGO + '" alt="Logo UIN Ar-Raniry"><div>' +
+    "<h2>" + esc(NAMA_INSTANSI.toUpperCase()) + "</h2><p>Manajemen Tata Persuratan — Bagian Tata Usaha</p>" +
+    '<p class="small">' + esc(labelRangkap) + "</p></div></div>" +
+    "<h3>BUKTI TANDA TERIMA " + (masuk ? "SURAT MASUK" : "SURAT KELUAR") + "</h3>" +
+    "<table>" + baris.map(b => "<tr><th>" + esc(b[0]) + "</th><td>: " + esc(b[1] || "-") + "</td></tr>").join("") + "</table>" +
+    '<div class="ttd"><div><p>Banda Aceh, ' + tglIndo(hariIni()) + "</p><p>" + (masuk ? "Pengirim" : "Penerima") + '</p><div class="space"></div><p>( .................................... )</p></div>' +
+    '<div><p>&nbsp;</p><p>Petugas Tata Persuratan</p><div class="space"></div><p>( .................................... )</p></div></div></div>';
+}
+function printHtml(html) {
+  $("#printArea").innerHTML = html;
+  setTimeout(() => window.print(), 60);
+}
+function showBukti(jenis, record) {
+  const dua = buktiHtml(jenis, record, "Rangkap 1 — untuk pengirim/penerima") +
+    '<div class="cut-line"><span>✂ garis potong</span></div>' +
+    buktiHtml(jenis, record, "Rangkap 2 — untuk admin / arsip");
+  openModal("Bukti Tanda Terima", dua,
+    '<button type="button" class="btn btn-primary" id="btnCetakBukti">Cetak (1 lembar A4, 2 rangkap)</button><button type="button" class="btn btn-outline" data-close-modal>Tutup</button>', true);
+  $("#btnCetakBukti").addEventListener("click", () => printHtml(dua));
+}
+function printLaporan(judul, headers, rows) {
+  printHtml('<div class="bukti-kop"><img src="' + LOGO + '" alt=""><div><h2>' + esc(NAMA_INSTANSI.toUpperCase()) + "</h2><p>Manajemen Tata Persuratan</p></div></div>" +
+    "<h3>" + esc(judul) + '</h3><p class="small">Dicetak ' + waktuIndo(new Date().toISOString()) + '</p>' +
+    '<table class="laporan"><thead><tr>' + headers.map(h => "<th>" + esc(h) + "</th>").join("") + "</tr></thead><tbody>" +
+    rows.map(r => "<tr>" + r.map(c => "<td>" + esc(c == null ? "-" : c) + "</td>").join("") + "</tr>").join("") +
+    "</tbody></table>");
+}
+function confirmDelete(label, onYes) {
+  openModal("Hapus data?", "<p>Yakin menghapus <strong>" + esc(label) + "</strong>? Tindakan ini tidak dapat dibatalkan.</p>",
+    '<button type="button" class="btn btn-danger" id="btnYesDelete">Ya, hapus</button><button type="button" class="btn btn-outline" data-close-modal>Batal</button>');
+  $("#btnYesDelete").addEventListener("click", async () => { closeModal(); await onYes(); });
+}
+
+/* Surat masuk / keluar */
+async function viewSurat(main, col) {
+  const masuk = col === "surat_masuk";
+  const judul = masuk ? "Surat Masuk" : "Surat Keluar";
+  const rows = await fetchList(col);
+  const edit = rows.find(r => r.id === state.editId[col]) || {};
+  const editable = canEdit(col);
+  const pengirimManual = edit.pengirim && !FAKULTAS.concat(UNIT).includes(edit.pengirim);
+  const ditujukanDefault = "Rektor " + NAMA_INSTANSI;
+  const ditujukanManual = edit.ditujukan && edit.ditujukan !== ditujukanDefault;
+  const form = !editable ? "" :
+    '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Input") + " " + judul + '</h2>' +
+    '<form id="suratForm"><div class="form-grid">' +
+    '<label>Nomor Surat<input name="nomorSurat" required value="' + esc(edit.nomorSurat || "") + '" placeholder="B-.../Un.08/..."></label>' +
+    '<label>Tanggal Surat<input name="tanggalSurat" type="date" required value="' + esc((edit.tanggalSurat || hariIni()).slice(0, 10)) + '"></label>' +
+    (masuk
+      ? '<label>Tanggal Terima<input name="tanggalTerima" type="date" required value="' + esc((edit.tanggalTerima || hariIni()).slice(0, 10)) + '"></label>' +
+        '<label>Pengirim<select name="pengirimPilihan" required><option value="">— Pilih pengirim —</option>' + unitOptions(pengirimManual ? "__manual" : edit.pengirim) +
+        '<option value="__manual"' + (pengirimManual ? " selected" : "") + ">Lainnya (ketik manual)…</option></select></label>" +
+        '<label id="pengirimManualWrap" ' + (pengirimManual ? "" : "hidden") + '>Pengirim (manual)<input name="pengirimManual" value="' + esc(pengirimManual ? edit.pengirim : "") + '" placeholder="Nama instansi/pengirim"></label>' +
+        '<label>Ditujukan<select name="ditujukanPilihan"><option value="' + esc(ditujukanDefault) + '"' + (!ditujukanManual ? " selected" : "") + ">" + esc(ditujukanDefault) + '</option><option value="__manual"' + (ditujukanManual ? " selected" : "") + ">Lainnya (ketik manual)…</option></select></label>" +
+        '<label id="ditujukanManualWrap" ' + (ditujukanManual ? "" : "hidden") + '>Ditujukan (manual)<input name="ditujukanManual" value="' + esc(ditujukanManual ? edit.ditujukan : "") + '"></label>'
+      : '<label>Tanggal Kirim<input name="tanggalKirim" type="date" value="' + esc((edit.tanggalKirim || "").slice(0, 10)) + '"></label>' +
+        '<label>Tujuan<input name="tujuan" required value="' + esc(edit.tujuan || "") + '" list="unitList" placeholder="Fakultas/unit atau pihak luar"></label>') +
+    '<label>Sifat<select name="sifat">' + options(SIFAT, edit.sifat || "Biasa") + "</select></label>" +
+    '<label>Status<select name="status">' + options(masuk ? STATUS_SURAT : STATUS_KELUAR, edit.status || (masuk ? "Diterima" : "Terkirim")) + "</select></label>" +
+    '<label class="grow">Perihal<input name="perihal" required value="' + esc(edit.perihal || "") + '"></label>' +
+    '<label>Lampiran (tautan)<input name="lampiranUrl" type="url" value="' + esc(edit.lampiranUrl || "") + '" placeholder="https://…"></label>' +
+    '<label>atau Unggah Lampiran<input name="lampiranFile" type="file" accept=".pdf,image/*"></label>' +
+    "</div>" +
+    '<datalist id="unitList">' + FAKULTAS.concat(UNIT).map(u => '<option value="' + esc(u) + '">').join("") + "</datalist>" +
+    '<div class="form-actions"><button class="btn btn-primary" type="submit">' + (edit.id ? "Simpan Perubahan" : "Simpan " + judul) + "</button>" +
+    (edit.id ? '<button class="btn btn-outline" type="button" id="batalEdit">Batal edit</button>' : "") + "</div></form></section>";
+  main.innerHTML = readOnlyNotice(col) + form +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip ' + judul + '</h2>' +
+    '<div class="controls"><label>Bulan<input type="month" id="arsipBulan"></label>' +
+    '<label class="grow">Cari<input type="search" id="arsipCari" placeholder="Nomor, perihal…"></label>' +
+    '<button class="btn btn-outline btn-sm" id="btnLaporan" type="button">Cetak Laporan</button></div></div>' +
+    '<div id="arsipList" class="table-wrap"></div></section>';
+
+  const renderList = () => {
+    const bulan = $("#arsipBulan").value, cari = ($("#arsipCari").value || "").toLowerCase();
+    let list = (state.cache[col] || []).filter(r =>
+      (!bulan || String((masuk ? r.tanggalTerima : r.tanggalSurat) || "").slice(0, 7) === bulan) &&
+      (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
+    if (!list.length) { $("#arsipList").innerHTML = '<div class="empty">Tidak ada data.</div>'; return; }
+    $("#arsipList").innerHTML = "<table><thead><tr><th>Tanggal</th><th>Nomor</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Perihal</th><th>Sifat</th><th>Status</th><th>Aksi</th></tr></thead><tbody>" +
+      list.map(r => "<tr><td>" + tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(masuk ? r.pengirim : r.tujuan) + "</td><td>" + esc(r.perihal) +
+        (r.lampiranUrl ? ' <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "") + "</td><td>" +
+        (isRahasia(r) ? '<span class="badge red">Rahasia</span>' : esc(r.sifat || "Biasa")) + "</td><td>" + badgeStatus(r.status) + '</td><td><div class="row-actions">' +
+        '<button class="btn btn-outline btn-sm" data-bukti="' + esc(r.id) + '">Bukti</button>' +
+        (editable ? '<button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button>' : "") +
+        "</div></td></tr>").join("") + "</tbody></table>";
+    $$("#arsipList [data-bukti]").forEach(b => b.addEventListener("click", () => showBukti(col, list.find(r => r.id === b.dataset.bukti))));
+    $$("#arsipList [data-edit]").forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView(masuk ? "masuk" : "keluar"); }));
+    $$("#arsipList [data-del]").forEach(b => b.addEventListener("click", () => {
+      const r = list.find(x => x.id === b.dataset.del);
+      confirmDelete(judul + " " + (r.nomorSurat || ""), async () => {
+        try { await api("delete", { collection: col, id: r.id }); toast("Data dihapus."); renderDashView(masuk ? "masuk" : "keluar"); }
+        catch (e) { toast(e.message, true); }
+      });
+    }));
+    $("#btnLaporan").onclick = () => printLaporan("Laporan Arsip " + judul,
+      ["Tanggal", "Nomor Surat", masuk ? "Pengirim" : "Tujuan", "Perihal", "Sifat", "Status"],
+      list.map(r => [tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat), r.nomorSurat, masuk ? r.pengirim : r.tujuan, r.perihal, r.sifat, r.status]));
+  };
+  $("#arsipBulan").addEventListener("change", renderList);
+  $("#arsipCari").addEventListener("input", renderList);
+  renderList();
+
+  if (!editable) return;
+  const toggleManual = (selName, wrapId) => {
+    const sel = $('[name="' + selName + '"]'); if (!sel) return;
+    sel.addEventListener("change", () => { $("#" + wrapId).hidden = sel.value !== "__manual"; });
+  };
+  toggleManual("pengirimPilihan", "pengirimManualWrap");
+  toggleManual("ditujukanPilihan", "ditujukanManualWrap");
+  const batal = $("#batalEdit");
+  if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView(masuk ? "masuk" : "keluar"); });
+  $("#suratForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector('[type="submit"]');
+    btn.disabled = true; btn.textContent = "Menyimpan…";
+    try {
+      let lampiranUrl = String(fd.get("lampiranUrl") || "").trim();
+      const file = fd.get("lampiranFile");
+      if (file && file.size) lampiranUrl = (await uploadFile(file, "lampiran")).url;
+      const record = masuk
+        ? { id: edit.id || "", nomorSurat: fd.get("nomorSurat"), tanggalSurat: fd.get("tanggalSurat"), tanggalTerima: fd.get("tanggalTerima"),
+            pengirim: fd.get("pengirimPilihan") === "__manual" ? fd.get("pengirimManual") : fd.get("pengirimPilihan"),
+            perihal: fd.get("perihal"),
+            ditujukan: fd.get("ditujukanPilihan") === "__manual" ? fd.get("ditujukanManual") : fd.get("ditujukanPilihan"),
+            status: fd.get("status"), sifat: fd.get("sifat"), lampiranUrl: lampiranUrl }
+        : { id: edit.id || "", nomorSurat: fd.get("nomorSurat"), tanggalSurat: fd.get("tanggalSurat"), tanggalKirim: fd.get("tanggalKirim"),
+            tujuan: fd.get("tujuan"), perihal: fd.get("perihal"), status: fd.get("status"), sifat: fd.get("sifat"), lampiranUrl: lampiranUrl };
+      if (masuk && !String(record.pengirim || "").trim()) throw new Error("Pengirim wajib diisi.");
+      const saved = (await api("save", { collection: col, record: record })).record || record;
+      state.editId[col] = "";
+      toast(judul + " tersimpan.");
+      await renderDashView(masuk ? "masuk" : "keluar");
+      showBukti(col, saved);
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan " + judul; }
+  });
+}
+
+/* Distribusi dua tahap */
+async function viewDistribusi(main) {
+  const editable = canEdit("distribusi");
+  const [keluar, penerima] = await Promise.all([fetchList("surat_keluar"), fetchList("penerima")]);
+  const keluarUrut = keluar.slice().sort((a, b) => String(b.tanggalSurat || "").localeCompare(String(a.tanggalSurat || "")));
+  const aktif = state.suratDistribusiAktif;
+  main.innerHTML = readOnlyNotice("distribusi") +
+    '<section class="card"><span class="step-badge">Tahap 1 — Catat Surat</span>' +
+    "<h2 class='section-title'>Surat yang Didistribusikan</h2>" +
+    (editable
+      ? '<form id="tahap1Form"><div class="form-grid">' +
+        '<label class="grow">Pilih dari Arsip Surat Keluar (terbaru di atas)<select name="suratKeluarId" id="pilihKeluar">' +
+        '<option value="">— Ketik manual di bawah —</option>' +
+        keluarUrut.map(r => '<option value="' + esc(r.id) + '">' + esc(tglSingkat(r.tanggalSurat) + " · " + (r.nomorSurat || "") + " · " + (r.perihal || "")) + "</option>").join("") +
+        "</select></label>" +
+        '<label>Nomor Surat<input name="nomorSurat" id="dNomor" required></label>' +
+        '<label>Tanggal Surat<input name="tanggalSurat" id="dTanggal" type="date" required value="' + hariIni() + '"></label>' +
+        '<label class="grow">Perihal / Judul Surat<input name="perihal" id="dPerihal" required></label>' +
+        '<label>Petugas Pengirim<input name="petugasPengirim" value="Irfani"></label>' +
+        '<label>Foto Surat (kamera / berkas)<input name="foto" type="file" accept="image/*" capture="environment"></label>' +
+        '<label class="grow">Catatan<input name="catatan" placeholder="Opsional"></label>' +
+        '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Tahap 1, Lanjut ke Penerima</button></div></form>'
+      : '<p class="muted">Bagian ini hanya untuk Admin Distribusi Surat.</p>') +
+    "</section>" +
+    '<section class="card" id="tahap2Card" ' + (aktif && editable ? "" : "hidden") + '>' +
+    '<span class="step-badge">Tahap 2 — Distribusikan ke Penerima</span>' +
+    "<h2 class='section-title'>Penerima Surat</h2>" +
+    '<p class="muted" id="tahap2Info">' + (aktif ? esc((aktif.nomorSurat || "") + " — " + (aktif.perihal || "")) : "") + "</p>" +
+    '<form id="tahap2Form"><div id="recipientRows"></div><datalist id="unitListDist">' + FAKULTAS.concat(UNIT).map(u => '<option value="' + esc(u) + '">').join("") + "</datalist>" +
+    '<div class="form-actions"><button class="btn btn-outline" type="button" id="btnTambahPenerima">+ Tambah Penerima</button>' +
+    '<button class="btn btn-green" type="submit">Simpan Distribusi ke Semua Penerima</button></div></form></section>';
+
+  if (!editable) return;
+  $("#pilihKeluar").addEventListener("change", e => {
+    const r = keluarUrut.find(x => x.id === e.target.value);
+    if (!r) return;
+    $("#dNomor").value = r.nomorSurat || "";
+    $("#dPerihal").value = r.perihal || "";
+    if (r.tanggalSurat) $("#dTanggal").value = String(r.tanggalSurat).slice(0, 10);
+  });
+  $("#tahap1Form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector('[type="submit"]');
+    btn.disabled = true; btn.textContent = "Menyimpan…";
+    try {
+      let fotoUrl = "";
+      const foto = fd.get("foto");
+      if (foto && foto.size) fotoUrl = (await uploadFile(foto, "foto_distribusi")).url;
+      const record = { id: "", nomorSurat: fd.get("nomorSurat"), tanggalSurat: fd.get("tanggalSurat"), perihal: fd.get("perihal"),
+        suratKeluarId: fd.get("suratKeluarId") || "", fotoUrl: fotoUrl, petugasPengirim: fd.get("petugasPengirim") || "Irfani", catatan: fd.get("catatan") || "" };
+      state.suratDistribusiAktif = (await api("save", { collection: "surat_distribusi", record: record })).record || record;
+      toast("Tahap 1 tersimpan. Lanjut isi penerima.");
+      await renderDashView("distribusi");
+      const c = $("#tahap2Card"); if (c) c.scrollIntoView({ behavior: "smooth" });
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Tahap 1, Lanjut ke Penerima"; }
+  });
+
+  const recipientRow = () => {
+    const div = document.createElement("div");
+    div.className = "recipient-row";
+    div.innerHTML = '<div class="form-grid">' +
+      '<label>Penerima Tersimpan<select class="r-pilihan"><option value="">— Ketik manual —</option>' +
+      penerima.map(p => '<option value="' + esc(p.id) + '">' + esc(p.nama + (p.instansi ? " · " + p.instansi : "")) + "</option>").join("") + "</select></label>" +
+      '<label>Nama Penerima<input class="r-nama" required></label>' +
+      '<label>Jabatan<input class="r-jabatan"></label>' +
+      '<label>Instansi Penerima<input class="r-instansi" list="unitListDist" placeholder="Pilih fakultas/unit atau ketik manual"></label>' +
+      '<label>Tanggal Distribusi<input class="r-tanggal" type="date" value="' + hariIni() + '"></label>' +
+      '<label>Status<select class="r-status">' + options(STATUS_DISTRIBUSI, "Terkirim") + "</select></label>" +
+      '</div><div class="form-actions"><button type="button" class="btn btn-danger btn-sm r-hapus">Hapus baris</button></div>';
+    div.querySelector(".r-pilihan").addEventListener("change", e => {
+      const p = penerima.find(x => x.id === e.target.value); if (!p) return;
+      div.querySelector(".r-nama").value = p.nama || "";
+      div.querySelector(".r-jabatan").value = p.jabatan || "";
+      div.querySelector(".r-instansi").value = p.instansi || "";
+    });
+    div.querySelector(".r-hapus").addEventListener("click", () => {
+      if ($$("#recipientRows .recipient-row").length > 1) div.remove(); else toast("Minimal satu penerima.", true);
+    });
+    return div;
+  };
+  if (aktif) $("#recipientRows").appendChild(recipientRow());
+  $("#btnTambahPenerima").addEventListener("click", () => $("#recipientRows").appendChild(recipientRow()));
+  $("#tahap2Form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const sd = state.suratDistribusiAktif;
+    if (!sd) return toast("Simpan Tahap 1 terlebih dahulu.", true);
+    const rows = $$("#recipientRows .recipient-row");
+    const btn = e.target.querySelector('[type="submit"]');
+    btn.disabled = true; btn.textContent = "Menyimpan…";
+    try {
+      for (const row of rows) {
+        await api("save", { collection: "distribusi", record: {
+          id: "", suratDistribusiId: sd.id, nomorSurat: sd.nomorSurat, judulSurat: sd.perihal,
+          tanggal: row.querySelector(".r-tanggal").value || hariIni(),
+          namaPenerima: row.querySelector(".r-nama").value,
+          jabatan: row.querySelector(".r-jabatan").value,
+          instansiPenerima: row.querySelector(".r-instansi").value,
+          petugasPengirim: sd.petugasPengirim || "Irfani",
+          status: row.querySelector(".r-status").value,
+          lampiranUrl: sd.fotoUrl || ""
+        }});
+      }
+      state.suratDistribusiAktif = null;
+      toast("Distribusi tersimpan untuk " + rows.length + " penerima.");
+      renderDashView("arsip-distribusi");
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Distribusi ke Semua Penerima"; }
+  });
+}
+async function viewArsipDistribusi(main) {
+  const editable = canEdit("distribusi");
+  await fetchList("distribusi");
+  main.innerHTML = readOnlyNotice("distribusi") +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip Distribusi</h2>' +
+    '<div class="controls"><label>Bulan<input type="month" id="adBulan"></label>' +
+    '<label class="grow">Cari<input type="search" id="adCari" placeholder="Surat, penerima, instansi…"></label>' +
+    '<button class="btn btn-outline btn-sm" id="adLaporan" type="button">Cetak Laporan</button>' +
+    (editable ? '<button class="btn btn-green btn-sm" id="adBaru" type="button">Buat Distribusi</button>' : "") +
+    '</div></div><div id="adList" class="table-wrap"></div></section>';
+  const render = () => {
+    const bulan = $("#adBulan").value, cari = ($("#adCari").value || "").toLowerCase();
+    const list = (state.cache.distribusi || []).filter(r =>
+      (!bulan || String(r.tanggal || "").slice(0, 7) === bulan) &&
+      (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
+    $("#adList").innerHTML = list.length
+      ? "<table><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
+        list.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td><strong>" + esc(r.judulSurat || "") + "</strong><br><span class='muted small'>" + esc(r.nomorSurat || "") + "</span>" +
+          (r.lampiranUrl ? '<br><a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Foto/Lampiran</a>' : "") + "</td><td>" + esc(r.namaPenerima) +
+          (r.jabatan ? "<br><span class='muted small'>" + esc(r.jabatan) + "</span>" : "") + "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" + esc(r.petugasPengirim || "-") + "</td>" +
+          "<td>" + (editable
+            ? '<select data-status="' + esc(r.id) + '" aria-label="Status distribusi">' + options(STATUS_DISTRIBUSI, r.status || "Menunggu") + "</select>"
+            : badgeStatus(r.status)) + "</td>" +
+          (editable ? '<td><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></td>' : "") + "</tr>").join("") + "</tbody></table>"
+      : '<div class="empty">Tidak ada data distribusi.</div>';
+    $$("#adList [data-status]").forEach(sel => sel.addEventListener("change", async () => {
+      const r = list.find(x => x.id === sel.dataset.status);
+      try { await api("save", { collection: "distribusi", record: Object.assign({}, r, { status: sel.value }) }); r.status = sel.value; toast("Status diperbarui."); }
+      catch (e) { toast(e.message, true); }
+    }));
+    $$("#adList [data-del]").forEach(b => b.addEventListener("click", () =>
+      confirmDelete("distribusi ke " + (list.find(x => x.id === b.dataset.del) || {}).namaPenerima, async () => {
+        try { await api("delete", { collection: "distribusi", id: b.dataset.del }); toast("Data dihapus."); renderDashView("arsip-distribusi"); }
+        catch (e) { toast(e.message, true); }
+      })));
+    $("#adLaporan").onclick = () => printLaporan("Laporan Arsip Distribusi Surat",
+      ["Tanggal", "Nomor Surat", "Judul Surat", "Penerima", "Instansi", "Petugas", "Status"],
+      list.map(r => [tglSingkat(r.tanggal), r.nomorSurat, r.judulSurat, r.namaPenerima, r.instansiPenerima, r.petugasPengirim, r.status]));
+  };
+  $("#adBulan").addEventListener("change", render);
+  $("#adCari").addEventListener("input", render);
+  const baru = $("#adBaru"); if (baru) baru.addEventListener("click", () => renderDashView("distribusi"));
+  render();
+}
+
+/* Arsip SK */
+async function viewSk(main) {
+  const col = "arsip_sk", editable = canEdit(col);
+  const rows = await fetchList(col);
+  const edit = rows.find(r => r.id === state.editId[col]) || {};
+  main.innerHTML = readOnlyNotice(col) +
+    (editable
+      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Upload") + ' Arsip SK</h2>' +
+        '<form id="skForm"><div class="form-grid">' +
+        '<label>Nomor SK<input name="nomorSk" required value="' + esc(edit.nomorSk || "") + '"></label>' +
+        '<label>Tanggal SK<input name="tanggalSk" type="date" required value="' + esc((edit.tanggalSk || hariIni()).slice(0, 10)) + '"></label>' +
+        '<label>Kategori<select name="kategori">' + options(KATEGORI_SK, edit.kategori || "Penetapan") + "</select></label>" +
+        '<label class="grow">Judul SK<input name="judul" required value="' + esc(edit.judul || "") + '"></label>' +
+        '<label>Berkas PDF<input name="pdfFile" type="file" accept="application/pdf,.pdf"></label>' +
+        '<label>atau Tautan PDF<input name="pdfUrl" type="url" value="' + esc(edit.pdfUrl || "") + '" placeholder="https://drive.google.com/…"></label>' +
+        '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan SK</button>' +
+        (edit.id ? '<button class="btn btn-outline" type="button" id="skBatal">Batal edit</button>' : "") +
+        (CFG.LINK_DRIVE_SK ? '<a class="btn btn-outline" href="' + esc(CFG.LINK_DRIVE_SK) + '" target="_blank" rel="noopener">Folder Drive SK</a>' : "") +
+        "</div></form></section>"
+      : "") +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip SK</h2>' +
+    '<div class="controls"><label class="grow">Cari<input type="search" id="dskCari" placeholder="Nomor atau judul…"></label>' +
+    '<label>Kategori<select id="dskKat"><option value="">Semua</option>' + KATEGORI_SK.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("") + "</select></label>" +
+    '<button class="btn btn-outline btn-sm" id="dskLaporan" type="button">Cetak Laporan</button></div></div>' +
+    '<div id="dskList" class="table-wrap"></div></section>';
+  const render = () => {
+    const cari = ($("#dskCari").value || "").toLowerCase(), kat = $("#dskKat").value;
+    const list = (state.cache[col] || []).filter(r =>
+      (!kat || r.kategori === kat) && (!cari || (r.nomorSk + " " + r.judul).toLowerCase().includes(cari)));
+    $("#dskList").innerHTML = list.length
+      ? "<table><thead><tr><th>Tgl SK</th><th>Nomor SK</th><th>Judul</th><th>Kategori</th><th>Berkas</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
+        list.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td>" + esc(r.nomorSk) + "</td><td>" + esc(r.judul) + "</td><td>" + esc(r.kategori || "-") + "</td><td>" +
+          (r.pdfUrl ? '<a class="btn btn-outline btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Buka PDF</a>' : "—") + "</td>" +
+          (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") + "</tr>").join("") + "</tbody></table>"
+      : '<div class="empty">Tidak ada arsip SK.</div>';
+    $$("#dskList [data-edit]").forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("sk"); }));
+    $$("#dskList [data-del]").forEach(b => b.addEventListener("click", () =>
+      confirmDelete("SK " + ((list.find(x => x.id === b.dataset.del) || {}).nomorSk || ""), async () => {
+        try { await api("delete", { collection: col, id: b.dataset.del }); toast("SK dihapus."); renderDashView("sk"); }
+        catch (e) { toast(e.message, true); }
+      })));
+    $("#dskLaporan").onclick = () => printLaporan("Laporan Arsip Surat Keputusan",
+      ["Tanggal SK", "Nomor SK", "Judul", "Kategori"],
+      list.map(r => [tglSingkat(r.tanggalSk), r.nomorSk, r.judul, r.kategori]));
+  };
+  $("#dskCari").addEventListener("input", render);
+  $("#dskKat").addEventListener("change", render);
+  render();
+  if (!editable) return;
+  const batal = $("#skBatal"); if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView("sk"); });
+  $("#skForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target), btn = e.target.querySelector('[type="submit"]');
+    btn.disabled = true; btn.textContent = "Menyimpan…";
+    try {
+      let pdfUrl = String(fd.get("pdfUrl") || "").trim();
+      const file = fd.get("pdfFile");
+      if (file && file.size) pdfUrl = (await uploadFile(file, "sk")).url;
+      await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), pdfUrl: pdfUrl } });
+      state.editId[col] = ""; toast("Arsip SK tersimpan."); renderDashView("sk");
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan SK"; }
+  });
+}
+/* Pengumuman */
+async function viewPengumuman(main) {
+  const col = "pengumuman", editable = canEdit(col);
+  const rows = await fetchList(col);
+  const edit = rows.find(r => r.id === state.editId[col]) || {};
+  main.innerHTML = readOnlyNotice(col) +
+    (editable
+      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Buat") + ' Pengumuman</h2>' +
+        '<form id="pengForm"><div class="form-grid">' +
+        '<label class="grow">Judul<input name="judul" required value="' + esc(edit.judul || "") + '"></label>' +
+        '<label>Tanggal<input name="tanggal" type="date" required value="' + esc((edit.tanggal || hariIni()).slice(0, 10)) + '"></label>' +
+        '<label>Status<select name="aktif"><option value="true"' + (edit.aktif !== false && edit.aktif !== "false" ? " selected" : "") + '>Aktif (tampil di situs)</option><option value="false"' + (edit.aktif === false || edit.aktif === "false" ? " selected" : "") + ">Nonaktif</option></select></label>" +
+        '<label class="grow">Isi<textarea name="isi" required>' + esc(edit.isi || "") + "</textarea></label>" +
+        '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Pengumuman</button>' +
+        (edit.id ? '<button class="btn btn-outline" type="button" id="pengBatal">Batal edit</button>' : "") + "</div></form></section>"
+      : "") +
+    '<section class="card"><h2 class="section-title">Semua Pengumuman</h2><div class="stack">' +
+    (rows.length ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + " " +
+      (p.aktif === false || p.aktif === "false" ? '<span class="badge grey">Nonaktif</span>' : '<span class="badge">Aktif</span>') + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p>" +
+      (editable ? '<div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(p.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(p.id) + '">Hapus</button></div>' : "") + "</article>").join("")
+      : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
+  $$("[data-edit]", main).forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("pengumuman"); }));
+  $$("[data-del]", main).forEach(b => b.addEventListener("click", () =>
+    confirmDelete("pengumuman ini", async () => {
+      try { await api("delete", { collection: col, id: b.dataset.del }); toast("Pengumuman dihapus."); renderDashView("pengumuman"); }
+      catch (e) { toast(e.message, true); }
+    })));
+  if (!editable) return;
+  const batal = $("#pengBatal"); if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView("pengumuman"); });
+  $("#pengForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("save", { collection: col, record: { id: edit.id || "", judul: fd.get("judul"), isi: fd.get("isi"), tanggal: fd.get("tanggal"), aktif: fd.get("aktif") === "true" } });
+      state.editId[col] = ""; toast("Pengumuman tersimpan."); renderDashView("pengumuman");
+    } catch (err) { toast(err.message, true); }
+  });
+}
+/* Data penerima */
+async function viewPenerima(main) {
+  const col = "penerima", editable = canEdit(col);
+  const rows = await fetchList(col);
+  const edit = rows.find(r => r.id === state.editId[col]) || {};
+  main.innerHTML = readOnlyNotice(col) +
+    (editable
+      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Tambah") + ' Penerima</h2>' +
+        '<p class="muted small">Data ini dipakai untuk mengisi otomatis nama, jabatan, dan instansi saat distribusi surat.</p>' +
+        '<form id="penForm"><div class="form-grid">' +
+        '<label>Nama<input name="nama" required value="' + esc(edit.nama || "") + '"></label>' +
+        '<label>Jabatan<input name="jabatan" value="' + esc(edit.jabatan || "") + '"></label>' +
+        '<label>Instansi<input name="instansi" list="unitListPen" value="' + esc(edit.instansi || "") + '" placeholder="Pilih fakultas/unit atau ketik manual"></label>' +
+        '<label>Keterangan<input name="keterangan" value="' + esc(edit.keterangan || "") + '"></label>' +
+        '</div><datalist id="unitListPen">' + FAKULTAS.concat(UNIT).map(u => '<option value="' + esc(u) + '">').join("") + "</datalist>" +
+        '<div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Penerima</button>' +
+        (edit.id ? '<button class="btn btn-outline" type="button" id="penBatal">Batal edit</button>' : "") + "</div></form></section>"
+      : "") +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Setingan Data Penerima</h2>' +
+    '<div class="controls"><label class="grow">Cari<input type="search" id="penCari" placeholder="Nama, jabatan, instansi…"></label></div></div>' +
+    '<div id="penList" class="table-wrap"></div></section>';
+  const render = () => {
+    const cari = ($("#penCari").value || "").toLowerCase();
+    const list = (state.cache[col] || []).filter(r => !cari || Object.values(r).join(" ").toLowerCase().includes(cari));
+    $("#penList").innerHTML = list.length
+      ? "<table><thead><tr><th>Nama</th><th>Jabatan</th><th>Instansi</th><th>Keterangan</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
+        list.map(r => "<tr><td>" + esc(r.nama) + "</td><td>" + esc(r.jabatan || "-") + "</td><td>" + esc(r.instansi || "-") + "</td><td>" + esc(r.keterangan || "-") + "</td>" +
+          (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") + "</tr>").join("") + "</tbody></table>"
+      : '<div class="empty">Belum ada data penerima.</div>';
+    $$("#penList [data-edit]").forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("penerima"); }));
+    $$("#penList [data-del]").forEach(b => b.addEventListener("click", () =>
+      confirmDelete("penerima " + ((list.find(x => x.id === b.dataset.del) || {}).nama || ""), async () => {
+        try { await api("delete", { collection: col, id: b.dataset.del }); toast("Penerima dihapus."); renderDashView("penerima"); }
+        catch (e) { toast(e.message, true); }
+      })));
+  };
+  $("#penCari").addEventListener("input", render);
+  render();
+  if (!editable) return;
+  const batal = $("#penBatal"); if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView("penerima"); });
+  $("#penForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("save", { collection: col, record: { id: edit.id || "", nama: fd.get("nama"), jabatan: fd.get("jabatan"), instansi: fd.get("instansi"), keterangan: fd.get("keterangan") } });
+      state.editId[col] = ""; toast("Data penerima tersimpan."); renderDashView("penerima");
+    } catch (err) { toast(err.message, true); }
+  });
+}
+/* Pengaturan instansi */
+async function viewPengaturan(main) {
+  const editable = canEdit("pengaturan");
+  let peng = { judul: CFG.JUDUL || "", subjudul: CFG.SUBJUDUL || "" };
+  try {
+    const rows = await fetchList("pengaturan");
+    if (rows[0]) peng = rows[0];
+  } catch (e) { /* pakai config */ }
+  main.innerHTML = readOnlyNotice("pengaturan") +
+    '<section class="card"><h2 class="section-title">Pengaturan Instansi</h2>' +
+    '<p class="muted">Judul dan subjudul tampil di halaman depan TataSurat ' + esc(NAMA_INSTANSI) + ".</p>" +
+    '<form id="setForm"><div class="stack">' +
+    '<label>Judul<input name="judul" required value="' + esc(peng.judul || "") + '" ' + (editable ? "" : "disabled") + "></label>" +
+    '<label>Subjudul<textarea name="subjudul" ' + (editable ? "" : "disabled") + ">" + esc(peng.subjudul || "") + "</textarea></label>" +
+    "</div>" + (editable ? '<div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Pengaturan</button></div>' : "") + "</form>" +
+    '<hr><h3>Koneksi Backend</h3><p class="muted">' +
+    (DEMO ? "Mode Demo — API_URL di config.js masih kosong. Isi dengan URL Web App Apps Script untuk menghubungkan data asli."
+          : "Terhubung ke Apps Script: <code>" + esc(API_URL) + "</code>") + "</p>" +
+    '<button class="btn btn-outline" id="btnPing" type="button">Uji Koneksi (ping)</button> <span id="pingHasil" class="muted"></span></section>';
+  $("#btnPing").addEventListener("click", async () => {
+    $("#pingHasil").textContent = "Menghubungi…";
+    try { const d = await api("ping", {}); $("#pingHasil").textContent = "OK — " + (d.nama || "server") + ", " + waktuIndo(d.waktu); }
+    catch (e) { $("#pingHasil").textContent = "Gagal: " + e.message; }
+  });
+  const form = $("#setForm");
+  if (form && editable) form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("save", { collection: "pengaturan", record: { id: "utama", judul: fd.get("judul"), subjudul: fd.get("subjudul") } });
+      toast("Pengaturan tersimpan.");
+    } catch (err) { toast(err.message, true); }
+  });
+}
+function logout(showMsg) {
+  state.token = ""; state.role = ""; state.namaRole = ""; state.suratDistribusiAktif = null;
+  sessionStorage.removeItem("tatasurat_token");
+  sessionStorage.removeItem("tatasurat_role");
+  sessionStorage.removeItem("tatasurat_namaRole");
+  if (showMsg !== false) toast("Anda telah logout.");
+  showLanding();
+}
+
+/* ---------- Inisialisasi ---------- */
+function init() {
+  $("#demoBanner").hidden = !DEMO;
+  $("#brandInstansi").textContent = NAMA_INSTANSI;
+  $("#heroInstansi").textContent = NAMA_INSTANSI;
+  $("#infoInstansi").textContent = NAMA_INSTANSI;
+  $("#footerInstansi").textContent = NAMA_INSTANSI;
+  $("#brandJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan";
+  $("#heroJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan";
+  $("#heroSubjudul").textContent = CFG.SUBJUDUL || "";
+  $("#linkAgenda").href = CFG.LINK_AGENDA || "#";
+  $("#linkDriveSk").href = CFG.LINK_DRIVE_SK || "#";
+  $("#riwayatBulan").value = bulanIni();
+  $("#distribusiBulan").value = bulanIni();
+  renderQuick(); renderCalendar();
+  $("#btnLoginTop").addEventListener("click", showLogin);
+  $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
+  $("#riwayatBulan").addEventListener("change", loadPublik);
+  $("#distribusiBulan").addEventListener("change", loadPublik);
+  $("#riwayatCari").addEventListener("input", renderRiwayat);
+  $("#distribusiCari").addEventListener("input", renderDistribusiPublik);
+  ["skCari", "skBulan", "skTahun", "skKategori"].forEach(id => $("#" + id).addEventListener("input", renderSkPublik));
+  $("#calPrev").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() - 1, 1); renderCalendar(); });
+  $("#calNext").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() + 1, 1); renderCalendar(); });
+  $("#calToday").addEventListener("click", () => { const n = new Date(); state.calCursor = new Date(n.getFullYear(), n.getMonth(), 1); renderCalendar(); });
+  $("#btnLogout").addEventListener("click", () => logout(true));
+  $("#btnKeLanding").addEventListener("click", showLanding);
+  loadPublik();
+  if (state.token && state.role) showDashboard();
+}
+document.addEventListener("DOMContentLoaded", init);
