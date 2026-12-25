@@ -92,7 +92,10 @@ const state = {
   heroSlideIdx: 0,
   heroSlideTimer: null
 };
-const BARIS_PER_HALAMAN = 10;
+/* Landing page: hanya 3 data terbaru tampil per halaman (surat masuk,
+   surat keluar, distribusi, SK); selebihnya lewat tombol Next/Prev.
+   Dashboard admin tidak memakai batas ini (arsipnya tetap lengkap). */
+const BARIS_PER_HALAMAN = 3;
 const CACHE_PUBLIK_KEY = "tatasurat_publik_v3";
 
 /* ---------- Util ---------- */
@@ -564,7 +567,9 @@ function renderRiwayat() {
   const data = state.publik; if (!data) return;
   const cari = ($("#riwayatCari").value || "").toLowerCase();
   const masuk = state.riwayatTab === "masuk";
-  let rows = (masuk ? data.suratMasuk : data.suratKeluar) || [];
+  let rows = ((masuk ? data.suratMasuk : data.suratKeluar) || []).slice()
+    .sort((a, b) => String((masuk ? (b.tanggalTerima || b.tanggalSurat) : b.tanggalSurat) || "")
+      .localeCompare(String((masuk ? (a.tanggalTerima || a.tanggalSurat) : a.tanggalSurat) || "")));
   if (cari) rows = rows.filter(r => !isRahasia(r) && Object.values(r).join(" ").toLowerCase().includes(cari));
   if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat pada ' + esc(namaBulanYm(($("#riwayatBulan") || {}).value || "")) + '.</div>'; return; }
   const head = "<tr><th>Tgl</th><th>Perihal</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Status</th></tr>";
@@ -590,7 +595,8 @@ function setRiwayatTab(tab) {
 function renderDistribusiPublik() {
   const data = state.publik; if (!data) return;
   const cari = ($("#distribusiCari").value || "").toLowerCase();
-  let rows = data.distribusi || [];
+  let rows = (data.distribusi || []).slice()
+    .sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
   if (cari) rows = rows.filter(r => Object.values(r).join(" ").toLowerCase().includes(cari));
   if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada ' + esc(namaBulanYm(($("#distribusiBulan") || {}).value || "")) + '.</div>'; return; }
   const batasD = batasiBaris(rows, "distribusi", cari);

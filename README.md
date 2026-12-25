@@ -530,3 +530,9 @@ perbedaan yang perlu diketahui:
   Backend lama belum mengenal `fotoHero`: frontend membaca balik setelah
   simpan dan melaporkan jujur bila belum tersimpan — tempel `Code.gs`
   terbaru dan deploy versi baru agar upload foto hero aktif.
+
+- Landing page menampilkan maksimal **3 data terbaru** per halaman untuk
+  Riwayat Surat Masuk, Riwayat Surat Keluar, Riwayat Distribusi, dan
+  Arsip SK, dengan tombol **Next/Prev** serta keterangan halaman/jumlah;
+  ganti tahun/bulan/filter kembali ke halaman pertama. Dashboard admin
+  tetap menampilkan arsip lengkapnya untuk pengelolaan.
