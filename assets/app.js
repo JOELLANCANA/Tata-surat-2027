@@ -1524,6 +1524,124 @@ function printLaporan(judul, headers, rows) {
     rows.map(r => "<tr>" + r.map(c => "<td>" + esc(c == null ? "-" : c) + "</td>").join("") + "</tr>").join("") +
     "</tbody></table>");
 }
+
+/* Cetak arsip distribusi: per surat (lengkap semua penerima) dan
+   per bulan (semua surat yang didistribusikan bulan itu, berkelompok).
+   Hanya dipakai di dashboard admin; foto/lampiran privat tidak tampil
+   di landing page publik. */
+function kunciGrupDistribusi(r) {
+  if (r.suratDistribusiId) return "id:" + r.suratDistribusiId;
+  return "nomor:" + String(r.nomorSurat || "").trim().toLowerCase() + "|" +
+    String(r.judulSurat || r.perihal || "").trim().toLowerCase();
+}
+function kelompokkanDistribusi(rows, masters) {
+  const masterById = {}, masterByNomor = {};
+  (masters || []).forEach(m => {
+    if (m.id) masterById[m.id] = m;
+    const n = String(m.nomorSurat || "").trim().toLowerCase();
+    if (n && !masterByNomor[n]) masterByNomor[n] = m;
+  });
+  const grup = new Map();
+  (rows || []).forEach(r => {
+    const kunci = kunciGrupDistribusi(r);
+    if (!grup.has(kunci)) {
+      const master = masterById[r.suratDistribusiId] ||
+        masterByNomor[String(r.nomorSurat || "").trim().toLowerCase()] || {};
+      grup.set(kunci, {
+        kunci: kunci,
+        nomorSurat: master.nomorSurat || r.nomorSurat || "-",
+        perihal: master.perihal || r.judulSurat || "-",
+        tanggalSurat: master.tanggalSurat || "",
+        petugasPengirim: master.petugasPengirim || r.petugasPengirim || "-",
+        catatan: master.catatan || "",
+        fotoUrl: master.fotoUrl || r.lampiranUrl || "",
+        penerima: []
+      });
+    }
+    const g = grup.get(kunci);
+    if (!g.fotoUrl && r.lampiranUrl) g.fotoUrl = r.lampiranUrl;
+    g.penerima.push(r);
+  });
+  const hasil = Array.from(grup.values());
+  hasil.forEach(g => g.penerima.sort((a, b) =>
+    String(a.tanggal || "").localeCompare(String(b.tanggal || "")) ||
+    String(a.namaPenerima || "").localeCompare(String(b.namaPenerima || ""))));
+  hasil.sort((a, b) => {
+    const ta = (a.penerima[0] || {}).tanggal || a.tanggalSurat || "";
+    const tb = (b.penerima[0] || {}).tanggal || b.tanggalSurat || "";
+    return String(tb).localeCompare(String(ta));
+  });
+  return hasil;
+}
+function urlFotoCetak(url) {
+  const u = String(url || "").trim();
+  if (!u) return "";
+  const drive = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=)([\w-]+)/);
+  if (drive) return "https://drive.google.com/thumbnail?id=" + drive[1] + "&sz=w1000";
+  if (/\.(png|jpe?g|webp|gif)(\?|#|$)/i.test(u)) return u;
+  return "";
+}
+function kopCetakHtml(judul, subjudul) {
+  return '<div class="cetak-arsip"><div class="bukti-kop"><img src="' + LOGO + '" alt="Logo UIN Ar-Raniry"><div>' +
+    "<h2>" + esc(NAMA_INSTANSI.toUpperCase()) + "</h2>" +
+    "<p>Sub Bagian Umum dan Rumah Tangga — Manajemen Tata Persuratan</p></div></div>" +
+    "<h3>" + esc(judul) + "</h3>" +
+    (subjudul ? '<p class="cetak-sub">' + esc(subjudul) + "</p>" : "") +
+    '<p class="small">Dicetak ' + waktuIndo(new Date().toISOString()) + "</p>";
+}
+function tabelPenerimaHtml(penerima) {
+  return '<table class="laporan penerima"><thead><tr><th>No</th><th>Nama Penerima</th><th>Jabatan</th>' +
+    "<th>Instansi / Fakultas / Unit Kerja</th><th>Tanggal Distribusi</th><th>Status</th><th>Petugas Pengirim</th></tr></thead><tbody>" +
+    penerima.map((r, i) => "<tr><td>" + (i + 1) + "</td><td>" + esc(r.namaPenerima || "-") + "</td><td>" +
+      esc(r.jabatan || "-") + "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" +
+      esc(tglIndo(r.tanggal)) + "</td><td>" + esc(r.status || "-") + "</td><td>" +
+      esc(r.petugasPengirim || "-") + "</td></tr>").join("") +
+    "</tbody></table>";
+}
+function grupDistribusiHtml(g, nomorUrut, denganFoto) {
+  const foto = denganFoto ? urlFotoCetak(g.fotoUrl) : "";
+  return '<section class="grup-distribusi">' +
+    "<h4>" + (nomorUrut ? nomorUrut + ". " : "") + esc(g.perihal) + "</h4>" +
+    '<table class="detail-surat"><tbody>' +
+    "<tr><th>Nomor Surat</th><td>: " + esc(g.nomorSurat) + "</td></tr>" +
+    (g.tanggalSurat ? "<tr><th>Tanggal Surat</th><td>: " + esc(tglIndo(g.tanggalSurat)) + "</td></tr>" : "") +
+    "<tr><th>Petugas Pengirim</th><td>: " + esc(g.petugasPengirim || "-") + "</td></tr>" +
+    "<tr><th>Jumlah Penerima</th><td>: " + g.penerima.length.toLocaleString("id-ID") + " penerima</td></tr>" +
+    (g.catatan ? "<tr><th>Catatan</th><td>: " + esc(g.catatan) + "</td></tr>" : "") +
+    (!foto && g.fotoUrl ? '<tr><th>Foto / Lampiran</th><td>: <span class="tautan-cetak">' + esc(g.fotoUrl) + "</span></td></tr>" : "") +
+    "</tbody></table>" +
+    (foto ? '<figure class="foto-surat-cetak"><img src="' + esc(foto) + '" alt="Foto surat" onerror="this.parentNode.remove()">' +
+      "<figcaption>Foto surat yang didistribusikan</figcaption></figure>" : "") +
+    tabelPenerimaHtml(g.penerima) + "</section>";
+}
+function ttdCetakHtml(petugas) {
+  return '<div class="ttd"><div><p>&nbsp;</p><p>Mengetahui,</p><div class="space"></div><p>( .................................... )</p></div>' +
+    "<div><p>Banda Aceh, " + tglIndo(hariIni()) + "</p><p>Petugas Pengirim</p><div class=\"space\"></div><p>( " +
+    esc(petugas && petugas !== "-" ? petugas : "....................................") + " )</p></div></div></div>";
+}
+function pratinjauCetak(judulModal, html) {
+  openModal(judulModal, html,
+    '<button type="button" class="btn btn-primary" id="btnCetakArsipDistribusi">Cetak / Unduh PDF (A4)</button>' +
+    '<button type="button" class="btn btn-outline" data-close-modal>Tutup</button>', true);
+  $("#btnCetakArsipDistribusi").addEventListener("click", () => printHtml(html));
+}
+function cetakDistribusiPerSurat(g) {
+  const html = kopCetakHtml("ARSIP DISTRIBUSI SURAT",
+    "Satu surat beserta seluruh penerimanya") +
+    grupDistribusiHtml(g, 0, true) + ttdCetakHtml(g.petugasPengirim);
+  pratinjauCetak("Cetak Arsip Distribusi per Surat", html);
+}
+function cetakDistribusiPerBulan(ym, grup) {
+  const totalPenerima = grup.reduce((n, g) => n + g.penerima.length, 0);
+  const html = kopCetakHtml("ARSIP DISTRIBUSI SURAT — " + namaBulanYm(ym).toUpperCase(),
+    "Semua surat yang didistribusikan pada " + namaBulanYm(ym) + ": " +
+    grup.length.toLocaleString("id-ID") + " surat · " + totalPenerima.toLocaleString("id-ID") + " penerima") +
+    (grup.length
+      ? grup.map((g, i) => grupDistribusiHtml(g, i + 1, false)).join("")
+      : '<p class="empty">Tidak ada distribusi pada bulan ini.</p>') +
+    ttdCetakHtml("");
+  pratinjauCetak("Cetak Arsip Distribusi " + namaBulanYm(ym), html);
+}
 function confirmDelete(label, onYes) {
   openModal("Hapus data?", "<p>Yakin menghapus <strong>" + esc(label) + "</strong>? Tindakan ini tidak dapat dibatalkan.</p>",
     '<button type="button" class="btn btn-danger" id="btnYesDelete">Ya, hapus</button><button type="button" class="btn btn-outline" data-close-modal>Batal</button>');
@@ -1764,50 +1882,79 @@ async function viewDistribusi(main) {
 }
 async function viewArsipDistribusi(main) {
   const editable = canEdit("distribusi");
-  await fetchList("distribusi", "", "", state.tahunTerpilih, 5000);
+  await Promise.all([
+    fetchList("distribusi", "", "", state.tahunTerpilih, 5000),
+    fetchList("surat_distribusi", "", "", state.tahunTerpilih, 5000).catch(() => [])
+  ]);
   main.innerHTML = readOnlyNotice("distribusi") +
     '<section class="card"><div class="section-head"><h2 class="section-title">Arsip Distribusi ' +
     '<span class="badge beige" id="adTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
     '<div class="controls">' + kontrolTahunArsipHtml("adTahun") +
-    '<label>Bulan (opsional)<input type="month" id="adBulan" min="' + state.tahunTerpilih + '-01" max="' + state.tahunTerpilih + '-12"></label>' +
+    '<label>Bulan<input type="month" id="adBulan" min="' + state.tahunTerpilih + '-01" max="' + state.tahunTerpilih + '-12"></label>' +
     '<label class="grow">Cari<input type="search" id="adCari" placeholder="Surat, penerima, instansi…"></label>' +
-    '<button class="btn btn-outline btn-sm" id="adLaporan" type="button">Cetak Laporan</button>' +
+    '<button class="btn btn-primary btn-sm" id="adCetakBulan" type="button">Cetak per Bulan</button>' +
     (editable ? '<button class="btn btn-green btn-sm" id="adBaru" type="button">Buat Distribusi</button>' : "") +
-    '</div></div><p class="muted small" id="adInfo"></p><div id="adList" class="table-wrap"></div></section>';
-  const render = () => {
+    '</div></div><p class="muted small" id="adInfo"></p>' +
+    '<p class="muted small">Setiap surat dapat dicetak lengkap dengan seluruh penerimanya lewat tombol <strong>Cetak per Surat</strong>. ' +
+    'Untuk mencetak semua distribusi satu bulan, pilih bulannya lalu tekan <strong>Cetak per Bulan</strong> (termasuk bulan arsip tahun lalu).</p>' +
+    '<div id="adList"></div></section>';
+  const ambilGrup = (bulan, cari) => {
     const tahun = $("#adTahun").value || String(state.tahunTerpilih);
-    const bulan = $("#adBulan").value, cari = ($("#adCari").value || "").toLowerCase();
-    const list = (state.cache.distribusi || []).filter(r =>
+    const rows = (state.cache.distribusi || []).filter(r =>
       tahunBaris(r, "distribusi") === tahun &&
       (!bulan || String(r.tanggal || "").slice(0, 7) === bulan) &&
       (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
+    return { tahun: tahun, rows: rows, grup: kelompokkanDistribusi(rows, state.cache.surat_distribusi || []) };
+  };
+  const render = () => {
+    const bulan = $("#adBulan").value, cari = ($("#adCari").value || "").toLowerCase();
+    const hasil = ambilGrup(bulan, cari);
     const info = $("#adInfo");
-    if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " distribusi tahun " + tahun +
-      (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · terbaru lebih dulu.";
-    $("#adList").innerHTML = list.length
-      ? "<table><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
-        list.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td><strong>" + esc(r.judulSurat || "") + "</strong><br><span class='muted small'>" + esc(r.nomorSurat || "") + "</span>" +
-          (r.lampiranUrl ? '<br><a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Foto/Lampiran</a>' : "") + "</td><td>" + esc(r.namaPenerima) +
-          (r.jabatan ? "<br><span class='muted small'>" + esc(r.jabatan) + "</span>" : "") + "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" + esc(r.petugasPengirim || "-") + "</td>" +
-          "<td>" + (editable
-            ? '<select data-status="' + esc(r.id) + '" aria-label="Status distribusi">' + options(STATUS_DISTRIBUSI, r.status || "Menunggu") + "</select>"
-            : badgeStatus(r.status)) + "</td>" +
-          (editable ? '<td><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></td>' : "") + "</tr>").join("") + "</tbody></table>"
-      : '<div class="empty">Tidak ada data distribusi tahun ' + esc(tahun) + '.</div>';
+    if (info) info.textContent = "Menampilkan " + hasil.grup.length.toLocaleString("id-ID") + " surat · " +
+      hasil.rows.length.toLocaleString("id-ID") + " penerima/distribusi tahun " + hasil.tahun +
+      (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · surat terbaru lebih dulu.";
+    $("#adList").innerHTML = hasil.grup.length
+      ? hasil.grup.map((g, gi) =>
+          '<article class="grup-arsip-distribusi"><div class="section-head"><div>' +
+          "<h3>" + esc(g.perihal) + "</h3>" +
+          '<p class="muted small">' + esc(g.nomorSurat) +
+          (g.tanggalSurat ? " · " + esc(tglSingkat(g.tanggalSurat)) : "") +
+          " · Petugas: " + esc(g.petugasPengirim || "-") +
+          " · " + g.penerima.length.toLocaleString("id-ID") + " penerima</p></div>" +
+          '<button class="btn btn-outline btn-sm" type="button" data-cetak-surat="' + gi + '">Cetak per Surat</button></div>' +
+          '<div class="table-wrap"><table><thead><tr><th>Tgl</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th>' +
+          (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
+          g.penerima.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td>" + esc(r.namaPenerima) +
+            (r.jabatan ? "<br><span class='muted small'>" + esc(r.jabatan) + "</span>" : "") +
+            (r.lampiranUrl ? '<br><a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Foto/Lampiran</a>' : "") +
+            "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" + esc(r.petugasPengirim || "-") + "</td><td>" +
+            (editable
+              ? '<select data-status="' + esc(r.id) + '" aria-label="Status distribusi">' + options(STATUS_DISTRIBUSI, r.status || "Menunggu") + "</select>"
+              : badgeStatus(r.status)) + "</td>" +
+            (editable ? '<td><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></td>' : "") +
+            "</tr>").join("") + "</tbody></table></div></article>").join("")
+      : '<div class="empty">Tidak ada data distribusi tahun ' + esc(hasil.tahun) + (bulan ? " pada " + esc(namaBulanYm(bulan)) : "") + '.</div>';
+    labeliTabelDashboard($("#adList"));
+    $$("#adList [data-cetak-surat]").forEach(b => b.addEventListener("click", () =>
+      cetakDistribusiPerSurat(hasil.grup[Number(b.dataset.cetakSurat)])));
     $$("#adList [data-status]").forEach(sel => sel.addEventListener("change", async () => {
-      const r = list.find(x => x.id === sel.dataset.status);
+      const r = hasil.rows.find(x => x.id === sel.dataset.status);
       try { await api("save", { collection: "distribusi", record: Object.assign({}, r, { status: sel.value }) }); r.status = sel.value; toast("Status diperbarui."); }
       catch (e) { toast(e.message, true); }
     }));
     $$("#adList [data-del]").forEach(b => b.addEventListener("click", () =>
-      confirmDelete("distribusi ke " + (list.find(x => x.id === b.dataset.del) || {}).namaPenerima, async () => {
+      confirmDelete("distribusi ke " + (hasil.rows.find(x => x.id === b.dataset.del) || {}).namaPenerima, async () => {
         try { await api("delete", { collection: "distribusi", id: b.dataset.del }); toast("Data dihapus."); renderDashView("arsip-distribusi"); }
         catch (e) { toast(e.message, true); }
       })));
-    $("#adLaporan").onclick = () => printLaporan("Laporan Arsip Distribusi Surat Tahun " + tahun + (bulan ? " — " + namaBulanYm(bulan) : ""),
-      ["Tanggal", "Nomor Surat", "Judul Surat", "Penerima", "Instansi", "Petugas", "Status"],
-      list.map(r => [tglSingkat(r.tanggal), r.nomorSurat, r.judulSurat, r.namaPenerima, r.instansiPenerima, r.petugasPengirim, r.status]));
   };
+  $("#adCetakBulan").addEventListener("click", () => {
+    const bulan = $("#adBulan").value;
+    if (!bulan) { toast("Pilih bulan terlebih dahulu, lalu tekan Cetak per Bulan.", true); $("#adBulan").focus(); return; }
+    const hasil = ambilGrup(bulan, "");
+    if (!hasil.grup.length) { toast("Tidak ada distribusi pada " + namaBulanYm(bulan) + ".", true); return; }
+    cetakDistribusiPerBulan(bulan, hasil.grup);
+  });
   $("#adTahun").addEventListener("change", async e => {
     terapkanTahunDariDashboard(e.target.value);
     const th = state.tahunTerpilih;
@@ -1816,7 +1963,12 @@ async function viewArsipDistribusi(main) {
     const inpBulan = $("#adBulan");
     inpBulan.value = ""; inpBulan.min = th + "-01"; inpBulan.max = th + "-12";
     $("#adList").innerHTML = '<div class="empty">Memuat arsip ' + th + '…</div>';
-    try { await fetchList("distribusi", "", "", th, 5000); } catch (err) { toast(err.message, true); }
+    try {
+      await Promise.all([
+        fetchList("distribusi", "", "", th, 5000),
+        fetchList("surat_distribusi", "", "", th, 5000).catch(() => [])
+      ]);
+    } catch (err) { toast(err.message, true); }
     render();
   });
   $("#adBulan").addEventListener("change", render);

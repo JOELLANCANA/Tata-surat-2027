@@ -573,3 +573,24 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .rekap-stats{gap:.5rem}
   .rekap-table th,.rekap-table td{font-size:11.5px;padding:7px 5px}
 }
+
+/* Arsip distribusi berkelompok per surat + cetak per surat/per bulan */
+.grup-arsip-distribusi{border:1px solid var(--line,#e7ddc8);border-radius:14px;padding:.9rem;margin:.8rem 0;background:#fff}
+.grup-arsip-distribusi h3{margin:.1rem 0;font-size:1rem}
+.cetak-arsip{background:#fff;color:#000;font-size:13px}
+.cetak-arsip h3{text-align:center;text-decoration:underline;margin:10px 0 4px}
+.cetak-arsip .cetak-sub{text-align:center;margin:2px 0}
+.grup-distribusi{margin:14px 0;break-inside:avoid}
+.grup-distribusi h4{margin:10px 0 6px;font-size:14px}
+.detail-surat{min-width:0;margin-bottom:8px}
+.detail-surat th,.detail-surat td{border:0;padding:3px 6px;font-size:13px;background:#fff;color:#000;text-align:left}
+.detail-surat th{width:170px}
+.foto-surat-cetak{margin:8px 0;text-align:center}
+.foto-surat-cetak img{max-width:100%;max-height:420px;object-fit:contain;border:1px solid #ccc}
+.foto-surat-cetak figcaption{font-size:11px;color:#444;margin-top:4px}
+.tautan-cetak{word-break:break-all;font-size:11px}
+@media print{
+  .grup-distribusi{break-inside:avoid}
+  #printArea .laporan.penerima th,#printArea .laporan.penerima td{font-size:11px;padding:4px 6px}
+  .foto-surat-cetak img{max-height:360px}
+}

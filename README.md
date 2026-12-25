@@ -48,6 +48,14 @@ Alur data:
   data surat, distribusi, dan SK dari sumber-sumber di atas ke Spreadsheet
   database, dengan dedupe agar tidak dobel.
 
+Arsip distribusi di dashboard admin berkelompok per surat: tombol
+**Cetak per Surat** mencetak satu surat lengkap dengan seluruh penerimanya
+(nama, jabatan, instansi/fakultas/unit, tanggal, status, petugas, foto surat
+bila ada), dan tombol **Cetak per Bulan** mencetak semua surat yang
+didistribusikan pada bulan terpilih (termasuk bulan arsip tahun lalu),
+berkelompok per surat beserta ringkasan jumlah surat/penerima. Keduanya
+berkop logo UIN Ar-Raniry dan siap cetak/unduh PDF A4.
+
 Agenda kegiatan ditampilkan dari aplikasi agenda eksternal
 (https://agendaumum07.vercel.app/) sebagai tautan/iframe dari frontend;
 backend ini tidak menyimpan data agenda.
