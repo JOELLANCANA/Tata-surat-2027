@@ -486,12 +486,12 @@ function renderRiwayat() {
   const body = batas.tampil.map(r => {
     const tgl = masuk ? (r.tanggalTerima || r.tanggalSurat) : r.tanggalSurat;
     const tglHtml = tglSingkat(tgl).replace(/ \d{4}$/, "");
-    if (isRahasia(r)) return "<tr><td>" + tglHtml + '</td><td><strong>Surat rahasia</strong></td><td>—</td><td>' + badgeStatus(r.status) + "</td></tr>";
+    if (isRahasia(r)) return '<tr><td class="sel-tgl" data-label="Tanggal">' + tglHtml + '</td><td class="sel-utama" data-label="Perihal"><strong>Surat rahasia</strong></td><td class="sel-pihak" data-label="' + (masuk ? "Pengirim" : "Tujuan") + '">—</td><td class="sel-status" data-label="Status">' + badgeStatus(r.status) + "</td></tr>";
     const lamp = r.lampiranUrl ? ' · <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "";
     const pihak = masuk ? r.pengirim : r.tujuan;
-    const untuk = masuk && r.ditujukan ? "<br><span class='muted small'>untuk: " + esc(r.ditujukan) + "</span>" : "";
-    return "<tr><td>" + tglHtml + "</td><td><strong>" + esc(r.perihal) + "</strong><br><span class='muted small mono'>" + esc(r.nomorSurat) + "</span>" + lamp +
-      "</td><td>" + esc(pihak) + untuk + "</td><td>" + badgeStatus(r.status) +
+    const untuk = masuk && r.ditujukan ? "<span class='meta-baris muted small'>untuk: " + esc(r.ditujukan) + "</span>" : "";
+    return '<tr><td class="sel-tgl" data-label="Tanggal">' + tglHtml + '</td><td class="sel-utama" data-label="Perihal"><strong>' + esc(r.perihal) + "</strong><span class='meta-baris muted small mono'>" + esc(r.nomorSurat) + "</span>" + lamp +
+      '</td><td class="sel-pihak" data-label="' + (masuk ? "Pengirim" : "Tujuan") + '">' + esc(pihak) + untuk + '</td><td class="sel-status" data-label="Status">' + badgeStatus(r.status) +
       (r.sifat && r.sifat !== "Biasa" ? "<br><span class='badge amber'>" + esc(r.sifat) + "</span>" : "") + "</td></tr>";
   }).join("");
   $("#riwayatList").innerHTML = "<table class=\"publik-table\"><thead>" + head + "</thead><tbody>" + body + "</tbody></table>" + tombolTampilSemua("riwayat", batas, rows.length);
@@ -509,7 +509,7 @@ function renderDistribusiPublik() {
   if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada ' + esc(namaBulanYm(($("#distribusiBulan") || {}).value || "")) + '.</div>'; return; }
   const batasD = batasiBaris(rows, "distribusi", cari);
   $("#distribusiPublikList").innerHTML = "<table class=\"publik-table\"><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Status</th></tr></thead><tbody>" +
-    batasD.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggal).replace(/ \d{4}$/, "") + "</td><td><strong>" + esc(r.judulSurat || r.nomorSurat) + "</strong><br><span class='muted small mono'>" + esc(r.nomorSurat) + "</span></td><td>" + esc(r.namaPenerima) + ((r.jabatan || r.instansiPenerima) ? "<br><span class='muted small'>" + esc([r.jabatan, r.instansiPenerima].filter(Boolean).join(" · ")) + "</span>" : "") + "</td><td>" + badgeStatus(r.status) + (r.lampiranUrl ? "<br><a href='" + esc(r.lampiranUrl) + "' target='_blank' rel='noopener'>Lampiran</a>" : "") + "</td></tr>").join("") +
+    batasD.tampil.map(r => '<tr><td class="sel-tgl" data-label="Tanggal">' + tglSingkat(r.tanggal).replace(/ \d{4}$/, "") + '</td><td class="sel-utama" data-label="Surat"><strong>' + esc(r.judulSurat || r.nomorSurat) + "</strong><span class='meta-baris muted small mono'>" + esc(r.nomorSurat) + '</span></td><td class="sel-pihak" data-label="Penerima">' + esc(r.namaPenerima) + ((r.jabatan || r.instansiPenerima) ? "<span class='meta-baris muted small'>" + esc([r.jabatan, r.instansiPenerima].filter(Boolean).join(" · ")) + "</span>" : "") + '</td><td class="sel-status" data-label="Status">' + badgeStatus(r.status) + (r.lampiranUrl ? "<span class='meta-baris'><a href='" + esc(r.lampiranUrl) + "' target='_blank' rel='noopener'>Lampiran</a></span>" : "") + "</td></tr>").join("") +
     "</tbody></table>" + tombolTampilSemua("distribusi", batasD, rows.length);
 }
 function tautanUnduhPdf(url) {
@@ -555,9 +555,9 @@ function renderSkPublik() {
   $("#skList").innerHTML = "<table class=\"sk-table\"><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th><th>Penandatangan</th><th>Berkas PDF</th></tr></thead><tbody>" +
     batasS.tampil.map(r => {
       const ukuran = formatUkuranBerkas(r.ukuranBerkas || r.ukuran || r.fileSize || r.size);
-      return "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td><strong>" + esc(r.judul) + "</strong><br><span class='muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
+      return '<tr><td class="sel-tgl" data-label="Tanggal SK">' + tglSingkat(r.tanggalSk) + '</td><td class="sel-utama" data-label="Surat Keputusan"><strong>' + esc(r.judul) + "</strong><span class='meta-baris muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
       (r.kategori ? " <span class='badge'>" + esc(r.kategori) + "</span>" : "") + "</td>" +
-      "<td>" + esc(r.penandatangan || "—") + "</td><td>" +
+      '<td class="sel-pihak" data-label="Penandatangan">' + esc(r.penandatangan || "—") + '</td><td class="sel-berkas" data-label="Berkas PDF">' +
       (r.pdfUrl ? '<span class="sk-pdf-btn"><a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' +
         '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>' +
         (ukuran ? '<span class="muted small sk-ukuran">' + esc(ukuran) + "</span>" : "") : '<span class="muted">—</span>') + "</td></tr>";
@@ -705,16 +705,16 @@ function htmlRekapTahun(th) {
     ["Distribusi", rk.total.distribusi], ["Arsip SK", rk.total.sk]]
     .map(k => '<div class="stat"><b>' + angkaAtauStrip(k[1]) + "</b><span>" + k[0] + " " + th + "</span></div>").join("");
   const baris = rk.perBulan.map(r =>
-    "<tr><td>" + esc(r.nama) + " " + th + "</td><td>" + angkaAtauStrip(r.masuk) + "</td><td>" +
-    angkaAtauStrip(r.keluar) + "</td><td>" + angkaAtauStrip(r.distribusi) + "</td><td>" +
-    angkaAtauStrip(r.sk) + "</td><td><strong>" + angkaAtauStrip(r.total) + "</strong></td></tr>").join("");
+    '<tr><td class="sel-bulan" data-label="Bulan">' + esc(r.nama) + " " + th + '</td><td data-label="Masuk">' + angkaAtauStrip(r.masuk) + '</td><td data-label="Keluar">' +
+    angkaAtauStrip(r.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(r.distribusi) + '</td><td data-label="SK">' +
+    angkaAtauStrip(r.sk) + '</td><td data-label="Total"><strong>' + angkaAtauStrip(r.total) + "</strong></td></tr>").join("");
   const t = rk.total;
   let html = '<div class="stats rekap-stats">' + kartu + "</div>" +
     '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Bulan</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th></tr></thead><tbody>' +
     baris +
-    '<tr class="rekap-total"><td>Total ' + th + "</td><td>" + angkaAtauStrip(t.masuk) + "</td><td>" +
-    angkaAtauStrip(t.keluar) + "</td><td>" + angkaAtauStrip(t.distribusi) + "</td><td>" +
-    angkaAtauStrip(t.sk) + "</td><td>" + angkaAtauStrip(t.total) + "</td></tr>" +
+    '<tr class="rekap-total"><td class="sel-bulan" data-label="Bulan">Total ' + th + '</td><td data-label="Masuk">' + angkaAtauStrip(t.masuk) + '</td><td data-label="Keluar">' +
+    angkaAtauStrip(t.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(t.distribusi) + '</td><td data-label="SK">' +
+    angkaAtauStrip(t.sk) + '</td><td data-label="Total">' + angkaAtauStrip(t.total) + "</td></tr>" +
     "</tbody></table></div>" +
     (rk.lengkap ? "" : '<p class="muted small">Sebagian jumlah bulan masih dilengkapi dari server; angka bertanda “—” akan terisi otomatis.</p>');
   /* Perbandingan antar tahun (arsip tahun lalu vs tahun berjalan). */
@@ -725,10 +725,10 @@ function htmlRekapTahun(th) {
       '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
       semuaTahun.map(x => {
         const r = x === Number(th) ? rk : hitungRekapTahun(x), tt = r.total;
-        return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + "><td><strong>" + x + "</strong> " +
-          '<span class="badge beige">' + esc(statusTahun(x)) + "</span></td><td>" + angkaAtauStrip(tt.masuk) +
-          "</td><td>" + angkaAtauStrip(tt.keluar) + "</td><td>" + angkaAtauStrip(tt.distribusi) + "</td><td>" +
-          angkaAtauStrip(tt.sk) + "</td><td><strong>" + angkaAtauStrip(tt.total) + "</strong></td><td>" +
+        return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + '><td class="sel-bulan" data-label="Tahun"><strong>' + x + "</strong> " +
+          '<span class="badge beige">' + esc(statusTahun(x)) + '</span></td><td data-label="Masuk">' + angkaAtauStrip(tt.masuk) +
+          '</td><td data-label="Keluar">' + angkaAtauStrip(tt.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(tt.distribusi) + '</td><td data-label="SK">' +
+          angkaAtauStrip(tt.sk) + '</td><td data-label="Total"><strong>' + angkaAtauStrip(tt.total) + '</strong></td><td class="sel-aksi" data-label="">' +
           (x === Number(th) ? "" : '<button type="button" class="btn btn-outline btn-sm" data-rekap-tahun="' + x + '">Lihat</button>') +
           "</td></tr>";
       }).join("") + "</tbody></table></div>";
@@ -1238,10 +1238,17 @@ function renderCalendar() {
     const hol = HARI_LIBUR[iso];
     const nKegiatan = kegiatanPada(iso).length, nKendaraan = pinjamanPada(iso).length;
     const cls = ["cal-day", d.getMonth() !== m ? "other" : "", d.getDay() === 0 ? "sunday" : "", hol ? "holiday" : "", iso === today ? "today" : ""].join(" ");
-    html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '"><span class="num">' + d.getDate() +
-      (nKegiatan ? ' <span class="cal-count" title="' + nKegiatan + ' kegiatan">' + nKegiatan + "</span>" : "") +
-      (nKendaraan ? ' <span class="cal-count kendaraan" title="' + nKendaraan + ' pinjaman kendaraan">' + nKendaraan + "</span>" : "") +
-      "</span>" + (hol ? '<span class="hol">' + esc(hol) + "</span>" : "") + "</button>";
+    const labelTanggal = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) +
+      (hol ? ", " + hol : "") + (nKegiatan ? ", " + nKegiatan + " kegiatan" : "") +
+      (nKendaraan ? ", " + nKendaraan + " pinjaman kendaraan" : "");
+    html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '" aria-label="' + esc(labelTanggal) + '"><span class="num">' + d.getDate() + "</span>" +
+      ((nKegiatan || nKendaraan)
+        ? '<span class="cal-dots" aria-hidden="true">' +
+          (nKegiatan ? '<span class="cal-count" title="' + nKegiatan + ' kegiatan">' + nKegiatan + "</span>" : "") +
+          (nKendaraan ? '<span class="cal-count kendaraan" title="' + nKendaraan + ' pinjaman kendaraan">' + nKendaraan + "</span>" : "") +
+          "</span>"
+        : "") +
+      (hol ? '<span class="hol">' + esc(hol) + "</span>" : "") + "</button>";
   }
   cal.innerHTML = html;
   renderDaftarLibur();

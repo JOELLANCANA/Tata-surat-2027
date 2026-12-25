@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261225h">
+<link rel="stylesheet" href="assets/style.css?v=20261225i">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -82,7 +82,7 @@
             <button class="btn btn-primary btn-sm" type="button" id="btnUnduhRekap">Unduh CSV</button>
           </div>
         </div>
-        <p class="muted small">Ringkasan arsip satu tahun penuh: total surat masuk, surat keluar, distribusi, dan Surat Keputusan beserta rincian 12 bulannya. Ganti tahun untuk membuka rekap arsip tahun sebelumnya; data tidak dihapus atau dipindah, hanya disaring menurut tanggalnya.</p>
+        <p class="muted small seksi-intro">Total dan rincian 12 bulan untuk tahun terpilih. Ganti tahun untuk membuka arsip sebelumnya.</p>
         <div id="rekapTahunanIsi" aria-live="polite"><p class="muted">Memuat rekap…</p></div>
       </section>
 
@@ -91,7 +91,7 @@
           <h2 class="section-title">Riwayat Surat Masuk &amp; Keluar per Bulan <span class="tahun-label"></span></h2>
           <div class="controls">
             <label><span class="sr-only">Bulan riwayat surat</span><select id="riwayatBulan" aria-label="Bulan riwayat surat"></select></label>
-            <label class="grow"><span class="sr-only">Cari riwayat surat</span><input type="search" id="riwayatCari" placeholder="Cari nomor, perihal, pengirim, atau tujuan…"></label>
+            <label class="grow kontrol-cari"><span class="sr-only">Cari riwayat surat</span><input type="search" id="riwayatCari" placeholder="Cari nomor, perihal, pengirim, atau tujuan…"></label>
           </div>
         </div>
         <div class="tabs" role="tablist">
@@ -106,7 +106,7 @@
         <div class="section-head">
           <h2 class="section-title">Riwayat Distribusi Surat per Bulan <span class="tahun-label"></span></h2>
           <div class="controls"><label><span class="sr-only">Bulan distribusi surat</span><select id="distribusiBulan" aria-label="Bulan distribusi surat"></select></label>
-          <label class="grow"><span class="sr-only">Cari distribusi surat</span><input type="search" id="distribusiCari" placeholder="Cari judul surat, nomor, atau penerima…"></label></div>
+          <label class="grow kontrol-cari"><span class="sr-only">Cari distribusi surat</span><input type="search" id="distribusiCari" placeholder="Cari judul surat, nomor, atau penerima…"></label></div>
         </div>
         <div id="distribusiPublikList" class="table-wrap"><p class="muted">Memuat…</p></div>
       </section>
@@ -115,13 +115,13 @@
         <div class="section-head">
           <h2 class="section-title">Arsip SK (Surat Keputusan) <span class="tahun-label"></span></h2>
 <div class="controls">
-            <label class="grow"><span class="sr-only">Cari arsip SK</span><input type="search" id="skCari" placeholder="Cari nomor SK, judul, atau penandatangan…"></label>
+            <label class="grow kontrol-cari"><span class="sr-only">Cari arsip SK</span><input type="search" id="skCari" placeholder="Cari nomor SK, judul, atau penandatangan…"></label>
             <label><span class="sr-only">Bulan arsip SK</span><select id="skBulan" aria-label="Bulan arsip SK"><option value="">Semua bulan</option></select></label>
             <label><span class="sr-only">Tahun arsip SK</span><select id="skTahun" aria-label="Tahun arsip SK"><option value="">Semua tahun</option></select></label>
             <label><span class="sr-only">Kategori arsip SK</span><select id="skKategori" aria-label="Kategori arsip SK"><option value="">Semua kategori</option></select></label>
           </div>
         </div>
-        <p class="muted small">Seluruh Surat Keputusan yang terarsip tampil langsung di bawah ini beserta berkas PDF lengkapnya, tersinkronisasi otomatis dari arsip SK UIN Ar-Raniry Banda Aceh<span id="skSyncInfo"></span>. Kotak bulan hanya ringkasan untuk menyaring; isi SK tidak perlu dibuka satu per satu. Cari berdasarkan nomor, judul, atau penandatangan, saring per bulan, tahun, dan kategori, lalu lihat atau unduh PDF-nya. <a href="https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY" target="_blank" rel="noopener">Buka folder Drive Arsip SK</a></p>
+        <p class="muted small seksi-intro">Seluruh SK tampil langsung beserta PDF-nya<span id="skSyncInfo"></span>. Cari atau saring, lalu lihat/unduh PDF. <a href="https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY" target="_blank" rel="noopener">Folder Drive Arsip SK</a></p>
         <div id="skBulanRingkas" class="sk-bulan-ringkas" aria-label="Ringkasan SK per bulan"></div>
         <p class="muted small" id="skRingkasan"></p>
         <div id="skList" class="table-wrap sk-wrap"><p class="muted">Memuat…</p></div>
@@ -139,7 +139,7 @@
             <a class="btn btn-primary btn-sm" id="linkAgenda" href="https://agendaumum07.vercel.app/" target="_blank" rel="noopener">Buka di Tab Baru</a>
           </div>
         </div>
-        <p class="muted small">Agenda kegiatan, peminjaman aula, dan kendaraan dari Agenda, Aula &amp; Pinjam Kendaraan — UIN Ar-Raniry Banda Aceh. Datanya ditampilkan di sini agar mudah dipantau bersama layanan persuratan.</p>
+        <p class="muted small seksi-intro">Kegiatan, booking aula, dan pinjam kendaraan dalam satu kalender.</p>
         <div class="agenda-card"><div class="agenda-card-head"><strong>Agenda, Aula &amp; Pinjam Kendaraan — UIN Ar-Raniry Banda Aceh</strong><span class="muted small" id="agendaUpdated">Memuat data agenda…</span></div>
         <div class="agenda-summary" id="agendaSummary" aria-live="polite"></div>
         <div class="cal-head">
@@ -148,9 +148,10 @@
           <button type="button" class="btn btn-outline btn-sm" id="calNext" aria-label="Bulan berikutnya">›</button>
           <button type="button" class="btn btn-ghost btn-sm" id="calToday">Hari ini</button>
         </div>
+        <div class="cal-legend" aria-hidden="true"><span><i class="dot dot-kegiatan"></i>Kegiatan/aula</span><span><i class="dot dot-kendaraan"></i>Kendaraan</span><span><i class="dot dot-libur"></i>Libur</span></div>
         <div id="calendar" class="calendar"></div>
         <div id="daftarLibur" class="daftar-libur"></div>
-        <p class="muted small">Tanggal merah adalah hari libur nasional, cuti bersama, dan hari Minggu. Ketuk tanggal untuk melihat popup informasi lengkap agenda, booking aula, dan pinjam kendaraan hari itu.</p>
+        <p class="muted small">Ketuk tanggal untuk rincian agenda, booking aula, dan kendaraan hari itu.</p>
         <div class="agenda-cols">
           <div class="agenda-col"><h3>Kegiatan Hari Ini <span class="badge" id="badgeHariIni"></span></h3><div id="kegiatanHariIni" class="agenda-list"></div></div>
           <div class="agenda-col"><h3>Kegiatan Tiga Hari ke Depan <span class="badge" id="badgeTigaHari"></span></h3><div id="kegiatanTigaHari" class="agenda-list"></div></div>
@@ -215,6 +216,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261225h"></script>
+<script src="assets/app.js?v=20261225i"></script>
 </body>
 </html>

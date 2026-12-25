@@ -594,3 +594,187 @@ tbody tr:nth-child(even){background:#f7f2e7}
   #printArea .laporan.penerima th,#printArea .laporan.penerima td{font-size:11px;padding:4px 6px}
   .foto-surat-cetak img{max-height:360px}
 }
+
+/* ===== UI/UX ponsel modern (2026-12-25): rapi, profesional, dinamis =====
+   Sistem: jarak 4/8/12/16/24, radius 16-20, bayangan lembut, target sentuh
+   >=44px, tabel publik menjadi kartu baris di ponsel, kalender ringkas. */
+:root{--bayangan-lembut:0 1px 2px rgba(34,48,58,.04),0 10px 28px rgba(34,48,58,.07);
+--garis:#e7dfcd;--teks-2:#5d6b74}
+.meta-baris{display:block;margin-top:.25rem}
+.seksi-intro{line-height:1.6;max-width:62ch;margin:.15rem 0 .8rem}
+.cal-legend{display:none}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+@media(max-width:820px){
+  body{font-size:15px}
+  main.container>.band{padding:26px 18px}
+  .section-title{font-size:21px;font-weight:750;letter-spacing:-.02em;margin:0}
+  .section-head{gap:14px;margin-bottom:4px}
+  .seksi-intro{font-size:13.5px;margin:.35rem 0 .9rem}
+
+  /* Header ringkas */
+  .site-header{padding:calc(10px + var(--safe-t)) 16px 10px;gap:10px;
+    box-shadow:0 1px 0 rgba(34,48,58,.05),0 10px 24px rgba(34,48,58,.05)}
+  .brand{gap:10px;flex:1 1 auto;min-width:0}
+  .brand-logo{width:38px;height:38px}
+  .brand-text strong{font-size:15px}
+  .brand-text small{font-size:11.5px}
+  .btn-login-top{min-height:40px;border-radius:999px;padding:8px 14px}
+  .hamburger{width:40px;height:40px;border-radius:12px}
+  .top-nav a{min-height:48px;display:flex;align-items:center;border-radius:12px;font-weight:600}
+
+  /* Hero */
+  .hero{gap:18px;padding-top:22px;padding-bottom:26px}
+  .hero-pill{border-radius:999px;padding:7px 12px;align-items:center}
+  .hero h1{font-size:29px;line-height:1.22;letter-spacing:-.02em}
+  .hero-sub{font-size:14.5px;line-height:1.65;margin:.4rem 0 0}
+  .hero-cta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+  .hero-cta .btn{min-height:50px;border-radius:14px;font-size:14px;padding:10px 8px;text-align:center}
+  .tahun-bar{border-radius:18px;padding:14px;box-shadow:var(--bayangan-lembut)}
+  .stats{gap:10px}
+  .stat{border-radius:16px;padding:12px;box-shadow:var(--bayangan-lembut)}
+  .stat b{font-size:20px;letter-spacing:-.01em}
+  .hero-photo img{border-radius:20px;aspect-ratio:16/9}
+
+  /* Akses Cepat: ubin modern */
+  .quick-grid{grid-template-columns:repeat(4,1fr);gap:10px}
+  .quick{min-height:88px;border-radius:18px;padding:12px 4px 10px;gap:7px;
+    background:linear-gradient(160deg,#0c8a66,#075e46);
+    box-shadow:0 8px 18px rgba(10,122,90,.22),inset 0 1px 0 rgba(255,255,255,.18);
+    font-size:11.5px;font-weight:650;line-height:1.3}
+  .quick svg{width:25px;height:25px;padding:5px;border-radius:50%;
+    background:rgba(255,255,255,.16);box-sizing:content-box}
+
+  /* Kartu umum */
+  .layanan-card,.announce,.agenda-card,.agenda-col,.galeri-card{
+    border-radius:18px;box-shadow:var(--bayangan-lembut);border-color:var(--garis)}
+  .layanan-card{padding:18px}
+  .layanan-ikon{border-radius:14px}
+  .langkah{gap:9px}
+  .galeri-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .galeri-card{padding:14px}
+  .galeri-head{align-items:flex-start}
+  .galeri-head strong{font-size:14.5px;line-height:1.35}
+  .galeri-row{font-size:12.5px;padding:3px 0}
+  .galeri-btn{min-height:44px;border-radius:12px;margin-top:10px}
+
+  /* Filter ringkas: grid 2 kolom, pencarian selebar baris */
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+  .controls .kontrol-cari{grid-column:1/-1}
+  .controls label{min-width:0}
+  .controls input,.controls select{width:100%;max-width:none;min-height:48px;
+    border-radius:12px;padding:10px 12px;background:#fff}
+  #rekap-tahunan .controls label{grid-column:1/-1}
+  #rekap-tahunan .controls .btn{min-height:48px;border-radius:12px}
+  .tabs{gap:8px;margin:14px 0 12px}
+  .tab{border-radius:999px;min-height:46px}
+
+  /* Chip bulan SK: geser horizontal + petunjuk tepi memudar */
+  .sk-bulan-ringkas{flex-wrap:nowrap;overflow-x:auto;gap:8px;margin:10px -18px 2px;
+    padding:2px 18px 10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);
+    mask-image:linear-gradient(90deg,#000 92%,transparent)}
+  .sk-bulan-ringkas::-webkit-scrollbar{display:none}
+  .sk-chip{flex:none;scroll-snap-align:start;min-height:40px;padding:8px 14px;
+    border-radius:999px;font-size:12.5px;box-shadow:0 2px 8px rgba(34,48,58,.05)}
+  #skRingkasan{margin:.4rem 0 .8rem}
+
+  /* Tabel publik -> kartu baris (tanpa header bertabrakan) */
+  #riwayatList,#distribusiPublikList,#skList{overflow:visible;border:0;box-shadow:none;background:transparent}
+  .publik-table,.sk-table{display:block;width:100%}
+  .publik-table thead,.sk-table thead{display:none}
+  .publik-table tbody,.sk-table tbody{display:grid;gap:12px}
+  .publik-table tbody tr,.sk-table tbody tr{display:grid;gap:6px;background:#fff;
+    border:1px solid var(--garis);border-radius:18px;box-shadow:var(--bayangan-lembut);
+    padding:16px}
+  .publik-table tbody tr:nth-child(even),.sk-table tbody tr:nth-child(even){background:#fff}
+  .publik-table td,.sk-table td{display:block;border:0;padding:0;font-size:14px;line-height:1.55;overflow-wrap:break-word}
+  .sel-tgl{font-size:12px!important;font-weight:700;letter-spacing:.03em;
+    text-transform:uppercase;color:var(--teal-dark)}
+  .sel-utama strong{font-size:15.5px;line-height:1.45;color:var(--ink);display:block}
+  .sel-utama .badge{margin-top:6px}
+  .sel-pihak{color:var(--teks-2)}
+  .sel-pihak::before,.sel-status::before{content:attr(data-label) ": ";
+    font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#93a1a9}
+  .sel-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .sel-berkas{margin-top:8px}
+  .sk-pdf-btn{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .sk-pdf-btn .btn{min-height:48px;border-radius:12px;font-size:14px}
+  .sk-ukuran{margin-top:8px;text-align:center}
+  .empty{background:#fff;border:1px dashed var(--garis);border-radius:18px;padding:22px 16px}
+
+  /* Rekap tahunan: kartu per bulan */
+  .rekap-wrap{overflow:visible;border:0;box-shadow:none;background:transparent}
+  .rekap-table{display:block;width:100%}
+  .rekap-table thead{display:none}
+  .rekap-table tbody{display:grid;gap:10px}
+  .rekap-table tbody tr{display:grid;grid-template-columns:repeat(5,1fr);gap:8px 6px;
+    background:#fff;border:1px solid var(--garis);border-radius:16px;
+    box-shadow:var(--bayangan-lembut);padding:14px}
+  .rekap-table tbody tr:nth-child(even){background:#fff}
+  .rekap-table td{display:block;border:0;padding:0;text-align:center;font-size:14px}
+  .rekap-table td::before{content:attr(data-label);display:block;font-size:10px;
+    font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#93a1a9;margin-bottom:2px}
+  .rekap-table td.sel-bulan{grid-column:1/-1;text-align:left;font-weight:750;font-size:15px}
+  .rekap-table td.sel-bulan::before{display:none}
+  .rekap-table td.sel-aksi{grid-column:1/-1}
+  .rekap-table td.sel-aksi::before{display:none}
+  .rekap-table td.sel-aksi .btn{width:100%;min-height:44px;border-radius:12px}
+  .rekap-total{background:#f7efdb!important;border-color:#e3d3a8}
+  .rekap-stats{grid-template-columns:1fr 1fr;gap:10px}
+
+  /* Paginasi */
+  .paginasi{display:grid;gap:10px;justify-items:center;padding:16px 0 2px;text-align:center}
+  .paginasi-btn{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;width:100%}
+  .paginasi-btn .btn{min-height:48px;border-radius:12px}
+
+  /* Kalender ringkas proporsional */
+  .agenda-card{padding:16px}
+  .agenda-summary{gap:7px}
+  .agenda-chip{padding:6px 11px}
+  .cal-head{display:grid;grid-template-columns:44px 1fr 44px auto;align-items:center;gap:8px;margin:12px 0 10px}
+  .cal-head .btn{min-height:44px;border-radius:12px;padding:8px 10px}
+  .cal-head strong{text-align:center;font-size:16px;min-width:0}
+  .cal-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 10px;
+    font-size:12px;color:var(--teks-2);font-weight:600}
+  .cal-legend span{display:inline-flex;align-items:center;gap:6px}
+  .cal-legend .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+  .dot-kegiatan{background:var(--teal)}.dot-kendaraan{background:var(--gold)}.dot-libur{background:var(--red)}
+  .calendar{gap:5px}
+  .cal-dow{font-size:11px;padding:2px 0 6px}
+  .cal-day{min-height:54px;aspect-ratio:auto;border-radius:12px;padding:6px 2px 5px;
+    display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;
+    border-color:#eee5d2;background:#fffdf8}
+  .cal-day .num{font-size:14px;line-height:1}
+  .cal-day .hol{display:none}
+  .cal-day.holiday{background:#fdf0ef;border-color:#f3d2cf}
+  .cal-day.today{outline:2px solid var(--teal);outline-offset:-2px;background:var(--teal-soft)}
+  .cal-day.other{opacity:.35}
+  .cal-dots{display:flex;gap:3px;justify-content:center;min-height:16px}
+  .cal-count{font-size:10px;line-height:16px;min-width:16px;padding:0 4px;border-radius:999px}
+  .daftar-libur{line-height:1.7;font-size:13px;margin-top:12px}
+  .agenda-cols{gap:10px;margin-top:14px}
+  .agenda-col{padding:14px}
+
+  /* Pengumuman, informasi, footer */
+  .announce{padding:16px}
+  .info-grid{gap:16px}
+  .site-footer{padding:26px 18px calc(26px + var(--safe-b))}
+  .footer-nav{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
+  .footer-nav a,.footer-login{min-height:44px}
+  .modal{border-radius:20px 20px 0 0}
+}
+@media(max-width:380px){
+  main.container>.band{padding:22px 14px}
+  .hero h1{font-size:26px}
+  .hero-cta{grid-template-columns:1fr}
+  .quick-grid{gap:8px}
+  .quick{min-height:82px;font-size:11px}
+  .galeri-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .cal-day{min-height:50px;border-radius:10px}
+  .sk-bulan-ringkas{margin-inline:-14px;padding-inline:14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .quick:active,.galeri-card:active,.btn:active{transform:none}
+}
