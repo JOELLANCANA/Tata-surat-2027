@@ -106,7 +106,7 @@ var COLLECTIONS = {
   },
   pengaturan: {
     sheet: 'Pengaturan',
-    fields: ['id', 'judul', 'subjudul', 'updatedAt']
+    fields: ['id', 'judul', 'subjudul', 'fotoHero', 'updatedAt']
   }
 };
 
@@ -146,7 +146,9 @@ var WRITE_PERMISSIONS = {
 // boleh diunggah peran login mana pun.
 var UPLOAD_PERMISSIONS = {
   sk: ['super_admin', 'admin_sk'],
-  foto_distribusi: ['super_admin', 'admin_distribusi']
+  foto_distribusi: ['super_admin', 'admin_distribusi'],
+  // Foto hero landing page: hanya Super Admin.
+  foto_hero: ['super_admin']
 };
 
 var DEFAULT_PENGATURAN = {
@@ -618,6 +620,13 @@ function save_(token, payload) {
   requireWrite_(role, collection);
 
   var input = payload.record || payload.data || payload;
+  // Foto hero hanya boleh diubah Super Admin, walau pengaturan umumnya
+  // boleh ditulis semua peran.
+  if (collection === 'pengaturan' &&
+      Object.prototype.hasOwnProperty.call(input, 'fotoHero') &&
+      role !== 'super_admin') {
+    throw new Error('Foto hero hanya dapat diubah oleh Super Admin.');
+  }
   var record = normalizeRecord_(collection, input);
   var def = COLLECTIONS[collection];
   var now = new Date().toISOString();
@@ -651,6 +660,16 @@ function save_(token, payload) {
     }
 
     if (foundRow !== -1) {
+      // Field pengaturan yang tidak dikirim dipertahankan (mis. peran
+      // lain menyimpan judul tanpa mengirim fotoHero).
+      if (collection === 'pengaturan') {
+        def.fields.forEach(function (f) {
+          if (!Object.prototype.hasOwnProperty.call(input, f) &&
+              foundExisting[f] !== '' && foundExisting[f] != null) {
+            record[f] = foundExisting[f];
+          }
+        });
+      }
       record.id = foundExisting.id || record.id || Utilities.getUuid();
       if (def.fields.indexOf('createdAt') !== -1) {
         record.createdAt = foundExisting.createdAt || record.createdAt || now;
@@ -711,6 +730,8 @@ function delete_(token, payload) {
  * - kategori "sk": subfolder SK, file anyone-with-link (view) agar PDF
  *   bisa dibuka publik dari halaman arsip.
  * - kategori "foto_distribusi": subfolder Foto Distribusi, tetap privat.
+ * - kategori "foto_hero": subfolder Foto Hero, anyone-with-link (view),
+ *   hanya Super Admin (foto hero landing page).
  * - kategori lain: subfolder sesuai nama kategori, tetap privat.
  * ====================================================================== */
 
@@ -739,6 +760,7 @@ function uploadFile_(token, payload) {
   var folder = DriveApp.getFolderById(driveFolderId_());
   var subfolderName = kategori === 'sk' ? 'SK'
     : kategori === 'foto_distribusi' ? 'Foto Distribusi'
+    : kategori === 'foto_hero' ? 'Foto Hero'
     : sanitizeFolderName_(kategori);
   var subfolder = getOrCreateSubfolder_(folder, subfolderName);
 
@@ -746,7 +768,8 @@ function uploadFile_(token, payload) {
   var blob = Utilities.newBlob(bytes, mime, nama);
   var file = subfolder.createFile(blob);
 
-  if (kategori === 'sk') {
+  if (kategori === 'sk' || kategori === 'foto_hero') {
+    // PDF SK dan foto hero tampil di halaman publik.
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   }
 
@@ -842,6 +865,21 @@ function tanggalAcuan_(collection, record) {
     case 'pengumuman': return record.tanggal || '';
     default: return '';
   }
+}
+
+/* Daftar foto hero tersimpan sebagai JSON di pengaturan.fotoHero:
+   [{url, keterangan}, ...] maks. 8, hanya URL https. */
+function parseFotoHero_(v) {
+  var list = v;
+  if (typeof v === 'string') {
+    try { list = JSON.parse(v || '[]'); } catch (e) { list = []; }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map(function (x) {
+    return typeof x === 'string'
+      ? { url: x, keterangan: '' }
+      : { url: String((x && x.url) || ''), keterangan: String((x && x.keterangan) || '') };
+  }).filter(function (x) { return /^https:\/\//.test(x.url); }).slice(0, 8);
 }
 
 function publicDataFresh_(payload) {
@@ -1023,9 +1061,11 @@ function publicDataFresh_(payload) {
   var pengaturan = pengaturanRows.length > 0
     ? {
         judul: pengaturanRows[0].judul || DEFAULT_PENGATURAN.judul,
-        subjudul: pengaturanRows[0].subjudul || DEFAULT_PENGATURAN.subjudul
+        subjudul: pengaturanRows[0].subjudul || DEFAULT_PENGATURAN.subjudul,
+        fotoHero: parseFotoHero_(pengaturanRows[0].fotoHero)
       }
-    : { judul: DEFAULT_PENGATURAN.judul, subjudul: DEFAULT_PENGATURAN.subjudul };
+    : { judul: DEFAULT_PENGATURAN.judul, subjudul: DEFAULT_PENGATURAN.subjudul,
+        fotoHero: [] };
 
   return {
     bulan: bulan,

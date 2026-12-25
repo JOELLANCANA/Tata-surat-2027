@@ -511,3 +511,22 @@ perbedaan yang perlu diketahui:
   arsip SK masih duplikat, jalankan `bersihkanDuplikatSk()` sekali dari
   editor (atau tunggu sinkronisasi SK berikutnya). Uji cepat:
   `<API_URL>?action=rekapTahun&tahun=2026` harus menampilkan rekap 2026.
+
+- Perbaikan statistik strip (25 Des 2026): dengan backend lama yang belum
+  mengirim `ringkasanBulan`/`rekapTahunan`, frontend kini menurunkan total
+  tahun terpilih seketika dari `statistik` backend lama (total semua
+  tahun), mengambil jumlah seluruh bulan secara paralel (bukan berurutan
+  per 3 bulan), menampilkan cache ringkasan bulan lebih dulu lalu
+  menyegarkannya di latar, dan mencoba ulang bulan yang gagal. Catatan
+  "masih dilengkapi" hilang begitu semua bulan terisi.
+- Foto hero landing page (25 Des 2026): menu dashboard **Foto Hero**
+  khusus Super Admin untuk upload beberapa foto (maks. 8) ke subfolder
+  Drive pusat "Foto Hero", mengatur urutan/keterangan, dan menghapusnya.
+  Daftar foto tersimpan sebagai JSON di `pengaturan.fotoHero`; landing
+  menampilkannya bergantian dengan animasi push (geser), titik indikator,
+  dan swipe ponsel. Peran lain tidak melihat menu ini dan backend menolak
+  upload kategori `foto_hero`/perubahan `fotoHero` dari peran selain
+  Super Admin. Bila daftar kosong, foto bawaan Baiturrahman tampil.
+  Backend lama belum mengenal `fotoHero`: frontend membaca balik setelah
+  simpan dan melaporkan jujur bila belum tersimpan — tempel `Code.gs`
+  terbaru dan deploy versi baru agar upload foto hero aktif.
