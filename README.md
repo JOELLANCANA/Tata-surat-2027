@@ -80,7 +80,7 @@ Semua peran yang login boleh **membaca** (`list`) semua data; hak **menulis**
 | `admin_masuk`        | Admin Surat Masuk    | `surat_masuk` |
 | `admin_keluar`       | Admin Surat Keluar   | `surat_keluar` |
 | `admin_distribusi`   | Admin Distribusi Surat | `distribusi`, `surat_distribusi`, `penerima` |
-| `admin_sk`           | Admin Arsip SK       | `arsip_sk` |
+| `admin_sk`           | Admin SK       | `arsip_sk` |
 | *(semua peran)*      | —                    | `pengumuman`, `pengaturan` |
 
 Upload file mengikuti peran yang sama: kategori `sk` hanya
@@ -109,13 +109,14 @@ Endpoint adalah URL Web App Apps Script hasil deployment
 | `list`       | ya    | `{collection}` | array record collection itu |
 | `save`       | ya    | `{collection, record}` | record tersimpan (upsert per `id`; `id` kosong dibuatkan UUID) |
 | `delete`     | ya    | `{collection, id}` | `{deleted: true, id, collection}` |
-| `uploadFile` | ya    | `{nama, mime, base64, kategori}` | `{fileId, url, kategori}` |
+| `uploadFile` | ya    | `{nama, mime, base64, kategori}` | `{fileId, url, kategori, ukuranBerkas}` |
 
 `publicData` mengembalikan:
 
 ```json
 {
   "bulan": "2026-12",
+  "ringkasanBulan": {"2026-12": {"masuk": 484, "keluar": 1, "distribusi": 114}},
   "pengaturan": {"judul": "...", "subjudul": "..."},
   "statistik": {"suratMasuk": 0, "suratKeluar": 0, "distribusi": 0, "sk": 0},
   "suratMasuk": [ ... ],
@@ -135,9 +136,11 @@ Catatan perilaku `publicData`:
 
 - `suratMasuk`, `suratKeluar`, `distribusi` hanya berisi **bulan yang
   diminta** (surat masuk menurut `tanggalTerima`, surat keluar menurut
-  `tanggalKirim`, distribusi menurut `tanggal`; bila kosong memakai
-  `tanggalSurat`). `statistik` menghitung total seluruh data, termasuk `sk` yang
-  menghitung seluruh arsip SK.
+  `tanggalSurat`, distribusi menurut `tanggal`). `statistik` menghitung total
+  seluruh data, termasuk `sk` yang menghitung seluruh arsip SK.
+- `ringkasanBulan` berisi jumlah masuk/keluar/distribusi **semua bulan
+  berdata** untuk dropdown bulan dan Galeri Surat. Frontend tetap jalan
+  dengan backend lama tanpa field ini (jumlah dilengkapi di latar).
 - `arsipSk` berisi **semua** SK; `pengumuman` hanya yang `aktif`.
 - Surat dengan `sifat: "Rahasia"` dimasking: `perihal` dan
   `pengirim`/`tujuan` menjadi `"Surat rahasia"`, `lampiranUrl` dikosongkan.
@@ -203,7 +206,7 @@ Cara manual (tanpa install apa pun):
    | `PASS_ADMIN_MASUK` | wajib | Kata sandi Admin Surat Masuk |
    | `PASS_ADMIN_KELUAR` | wajib | Kata sandi Admin Surat Keluar |
    | `PASS_ADMIN_DISTRIBUSI` | wajib | Kata sandi Admin Distribusi Surat |
-   | `PASS_ADMIN_SK` | wajib | Kata sandi Admin Arsip SK |
+   | `PASS_ADMIN_SK` | wajib | Kata sandi Admin SK |
    | `SESSION_SECRET` | opsional | Rahasia penanda tangan token; bila kosong dibuat otomatis dan disimpan saat login pertama |
    | `SPREADSHEET_ID` | opsional | ID spreadsheet database; kosong = memakai spreadsheet database pusat "Tata surat 2027" (https://docs.google.com/spreadsheets/d/1mCyphMWJC4f5wMEbn8VWZeHXLK9A70PSScTI52v3EHs/edit) |
    | `DRIVE_FOLDER_ID` | opsional | ID folder Drive untuk file SK/foto; kosong = memakai folder Drive pusat "Tata surat 2027" (https://drive.google.com/drive/folders/1c0RoGgN0F8DwclqzwIjszIG5hu20vRqY) |

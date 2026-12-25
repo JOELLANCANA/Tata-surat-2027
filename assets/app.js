@@ -13,7 +13,7 @@ const ROLES = {
   admin_masuk: "Admin Surat Masuk",
   admin_keluar: "Admin Surat Keluar",
   admin_distribusi: "Admin Distribusi Surat",
-  admin_sk: "Admin Arsip SK"
+  admin_sk: "Admin SK"
 };
 const FAKULTAS = ["Fakultas Syariah dan Hukum","Fakultas Tarbiyah dan Keguruan","Fakultas Ushuluddin dan Filsafat","Fakultas Dakwah dan Komunikasi","Fakultas Adab dan Humaniora","Fakultas Ekonomi dan Bisnis Islam","Fakultas Sains dan Teknologi","Fakultas Psikologi","Fakultas Ilmu Sosial dan Ilmu Pemerintahan","Fakultas Kedokteran"];
 const UNIT = ["Pascasarjana","Rektorat","Biro AUPK","Biro AAKK","SPI","LP2M","LPM","UPT Perpustakaan","PTIPD","Pengembangan Bahasa","Layanan Internasional","Ma'had Al-Jami'ah","Pengembangan Bisnis","Percetakan","Pusat Halal"];
@@ -67,7 +67,14 @@ const state = {
   halaman: { riwayat: 1, distribusi: 1, sk: 1 },
   publikBulan: "",
   publikSig: "",
-  memuatPublik: false
+  memuatPublik: false,
+  ringkasanBulan: {},
+  ringkasanDariBackend: false,
+  melengkapiRingkasan: false,
+  agenda: null,
+  agendaDiperbarui: null,
+  agendaGagal: false,
+  memuatAgenda: false
 };
 const BARIS_PER_HALAMAN = 10;
 const CACHE_PUBLIK_KEY = "tatasurat_publik_v2";
@@ -94,7 +101,7 @@ function waktuIndo(v) {
   if (!v) return "-";
   if (typeof v === "object") v = v.waktu || v.keterangan || "";
   const d = new Date(v);
-  return isNaN(d) ? String(v) : d.toLocaleString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " WIB";
+  return isNaN(d) ? String(v) : d.toLocaleString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) + " WIB";
 }
 let toastTimer;
 function toast(msg, isError) {
@@ -138,7 +145,7 @@ function seedDemo() {
       { id: "demo-d-2", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansiPenerima: "UPT Perpustakaan", petugasPengirim: "Irfani", status: "Terkirim", lampiranUrl: "" }
     ],
     arsip_sk: [
-      { id: "demo-ask-1", nomorSk: "SK-001/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(3), judul: "Penetapan panitia wisuda sarjana", kategori: "Penetapan", pdfUrl: CFG.LINK_DRIVE_SK || "" },
+      { id: "demo-ask-1", nomorSk: "SK-001/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(3), judul: "Penetapan panitia wisuda sarjana", kategori: "Penetapan", penandatangan: "Rektor " + NAMA_INSTANSI, pdfUrl: CFG.LINK_DRIVE_SK || "" },
       { id: "demo-ask-2", nomorSk: "SK-002/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(8), judul: "Pengangkatan tim penyusun borang akreditasi", kategori: "Pengangkatan", pdfUrl: CFG.LINK_DRIVE_SK || "" }
     ],
     pengumuman: [
@@ -192,6 +199,10 @@ function demoApi(action, payload) {
       suratKeluar: filterRows(db.surat_keluar, "surat_keluar", "", bulan),
       distribusi: filterRows(db.distribusi, "distribusi", "", bulan),
       arsipSk: filterRows(db.arsip_sk, "arsip_sk", "", ""),
+      ringkasanBulan: (() => { const r = {}; const catat = (ym, k) => { if (/^\d{4}-\d{2}$/.test(ym || "")) { r[ym] = r[ym] || { masuk: 0, keluar: 0, distribusi: 0 }; r[ym][k]++; } };
+        db.surat_masuk.forEach(x => catat(String(x.tanggalTerima || x.tanggalSurat || "").slice(0, 7), "masuk"));
+        db.surat_keluar.forEach(x => catat(String(x.tanggalSurat || x.tanggalKirim || "").slice(0, 7), "keluar"));
+        db.distribusi.forEach(x => catat(String(x.tanggal || "").slice(0, 7), "distribusi")); return r; })(),
       pengumuman: db.pengumuman.filter(p => p.aktif !== false && p.aktif !== "false"),
       sinkronisasi: { surat: null, distribusi: null, sk: null }
     };
@@ -280,7 +291,7 @@ function renderQuick() {
     ["distribusi", "Distribusi", "", "#distribusi-publik", ""],
     ["sk", "Arsip SK", "", "#arsip-sk", ""],
     ["pengumuman", "Pengumuman", "", "#pengumuman", ""],
-    ["agenda", "Agenda", "", "", "agenda"],
+    ["agenda", "Agenda", "", "#agenda", ""],
     ["login", "Login Admin", "", "", "login"]
   ];
   $("#quickGrid").innerHTML = items.map(i =>
@@ -289,7 +300,6 @@ function renderQuick() {
   $$("#quickGrid .quick").forEach(b => b.addEventListener("click", () => {
     const q = b.dataset.quick;
     if (q === "login") return showLogin();
-    if (q === "agenda") return window.open(CFG.LINK_AGENDA || "#agenda", "_blank", "noopener");
     if (q === "masuk" || q === "keluar") setRiwayatTab(q);
     const el = $(b.dataset.target); if (el) el.scrollIntoView({ behavior: "smooth" });
   }));
@@ -349,7 +359,7 @@ function renderRiwayat() {
       "</td><td>" + esc(pihak) + untuk + "</td><td>" + badgeStatus(r.status) +
       (r.sifat && r.sifat !== "Biasa" ? "<br><span class='badge amber'>" + esc(r.sifat) + "</span>" : "") + "</td></tr>";
   }).join("");
-  $("#riwayatList").innerHTML = "<table><thead>" + head + "</thead><tbody>" + body + "</tbody></table>" + tombolTampilSemua("riwayat", batas, rows.length);
+  $("#riwayatList").innerHTML = "<table class=\"publik-table\"><thead>" + head + "</thead><tbody>" + body + "</tbody></table>" + tombolTampilSemua("riwayat", batas, rows.length);
 }
 function setRiwayatTab(tab) {
   state.riwayatTab = tab; state.halaman.riwayat = 1;
@@ -363,7 +373,7 @@ function renderDistribusiPublik() {
   if (cari) rows = rows.filter(r => Object.values(r).join(" ").toLowerCase().includes(cari));
   if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada bulan ini.</div>'; return; }
   const batasD = batasiBaris(rows, "distribusi", cari);
-  $("#distribusiPublikList").innerHTML = "<table><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Status</th></tr></thead><tbody>" +
+  $("#distribusiPublikList").innerHTML = "<table class=\"publik-table\"><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Status</th></tr></thead><tbody>" +
     batasD.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggal).replace(/ \d{4}$/, "") + "</td><td><strong>" + esc(r.judulSurat || r.nomorSurat) + "</strong><br><span class='muted small mono'>" + esc(r.nomorSurat) + "</span></td><td>" + esc(r.namaPenerima) + ((r.jabatan || r.instansiPenerima) ? "<br><span class='muted small'>" + esc([r.jabatan, r.instansiPenerima].filter(Boolean).join(" · ")) + "</span>" : "") + "</td><td>" + badgeStatus(r.status) + (r.lampiranUrl ? "<br><a href='" + esc(r.lampiranUrl) + "' target='_blank' rel='noopener'>Lampiran</a>" : "") + "</td></tr>").join("") +
     "</tbody></table>" + tombolTampilSemua("distribusi", batasD, rows.length);
 }
@@ -382,7 +392,7 @@ function renderSkPublik() {
   const bulanUrut = Object.keys(perBulan).sort().reverse();
   const ringkas = $("#skBulanRingkas");
   if (ringkas) {
-    ringkas.innerHTML = '<button type="button" class="sk-chip' + (!bulan ? " active" : "") + '" data-sk-bulan="">Semua bulan <strong>' + semua.length.toLocaleString("id-ID") + " SK</strong></button>" +
+    ringkas.innerHTML = '<button type="button" class="sk-chip' + (!bulan ? " active" : "") + '" data-sk-bulan="">Semua <strong>' + semua.length.toLocaleString("id-ID") + " SK</strong></button>" +
       bulanUrut.map(ym => '<button type="button" class="sk-chip' + (bulan === ym ? " active" : "") + '" data-sk-bulan="' + ym + '">' +
         NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) + " <strong>" + perBulan[ym].toLocaleString("id-ID") + " SK</strong></button>").join("");
     $$("#skBulanRingkas [data-sk-bulan]").forEach(b => b.addEventListener("click", () => {
@@ -404,15 +414,26 @@ function renderSkPublik() {
     Math.min(rows.length, batasS.awal + BARIS_PER_HALAMAN).toLocaleString("id-ID") + " dari " + rows.length.toLocaleString("id-ID") +
     " SK" + (rows.length !== semua.length ? " (hasil saringan dari " + semua.length.toLocaleString("id-ID") + " SK terarsip)" : " terarsip") +
     " · halaman " + batasS.hal + " dari " + batasS.totalHalaman + " · terbaru lebih dulu";
-  const adaPenandatangan = rows.some(r => r.penandatangan);
-  $("#skList").innerHTML = "<table class=\"sk-table\"><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th>" +
-    (adaPenandatangan ? "<th>Penandatangan</th>" : "") + "<th>Berkas PDF</th></tr></thead><tbody>" +
-    batasS.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td><strong>" + esc(r.judul) + "</strong><br><span class='muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
+  $("#skList").innerHTML = "<table class=\"sk-table\"><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th><th>Penandatangan</th><th>Berkas PDF</th></tr></thead><tbody>" +
+    batasS.tampil.map(r => {
+      const ukuran = formatUkuranBerkas(r.ukuranBerkas || r.ukuran || r.fileSize || r.size);
+      return "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td><strong>" + esc(r.judul) + "</strong><br><span class='muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
       (r.kategori ? " <span class='badge'>" + esc(r.kategori) + "</span>" : "") + "</td>" +
-      (adaPenandatangan ? "<td>" + esc(r.penandatangan || "—") + "</td>" : "") + "<td>" +
+      "<td>" + esc(r.penandatangan || "—") + "</td><td>" +
       (r.pdfUrl ? '<span class="sk-pdf-btn"><a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' +
-        '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>' : '<span class="muted">—</span>') + "</td></tr>").join("") +
+        '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>' +
+        (ukuran ? '<span class="muted small sk-ukuran">' + esc(ukuran) + "</span>" : "") : '<span class="muted">—</span>') + "</td></tr>";
+    }).join("") +
     "</tbody></table>" + tombolTampilSemua("sk", batasS, rows.length);
+}
+function formatUkuranBerkas(v) {
+  if (v == null || v === "") return "";
+  if (typeof v === "string" && /[a-zA-Z]/.test(v)) return v.trim();
+  const n = Number(v);
+  if (!isFinite(n) || n <= 0) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toLocaleString("id-ID", { maximumFractionDigits: 0 }) + " KB";
+  return (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
 }
 function renderPengumumanPublik() {
   const rows = (state.publik && state.publik.pengumuman) || [];
@@ -422,61 +443,293 @@ function renderPengumumanPublik() {
 }
 
 const NAMA_BULAN = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
+function namaBulanYm(ym) {
+  return /^\d{4}-\d{2}$/.test(ym || "") ? NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) : ym;
+}
+function daftarBulanTerakhir(n) {
+  const sekarang = new Date(), out = [];
+  for (let i = 0; i < n; i++) {
+    const d = new Date(sekarang.getFullYear(), sekarang.getMonth() - i, 1);
+    out.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
+  }
+  return out;
+}
+function catatRingkasan(ym, masuk, keluar, distribusi) {
+  if (!/^\d{4}-\d{2}$/.test(ym || "")) return;
+  const r = state.ringkasanBulan[ym] || (state.ringkasanBulan[ym] = {});
+  if (masuk != null) r.masuk = masuk;
+  if (keluar != null) r.keluar = keluar;
+  if (distribusi != null) r.distribusi = distribusi;
+}
+function serapRingkasanBackend(ringkasan) {
+  if (!ringkasan) return false;
+  let ada = false;
+  if (Array.isArray(ringkasan)) {
+    ringkasan.forEach(r => { if (r && r.bulan) { catatRingkasan(r.bulan, r.masuk, r.keluar, r.distribusi); ada = true; } });
+  } else if (typeof ringkasan === "object") {
+    Object.keys(ringkasan).forEach(ym => { const r = ringkasan[ym] || {}; catatRingkasan(ym, r.masuk, r.keluar, r.distribusi); ada = true; });
+  }
+  if (ada) state.ringkasanDariBackend = true;
+  return ada;
+}
+/* Dropdown bulan berjumlah seperti TataSurat asli. Bulan yang tersedia:
+   semua bulan berdata dari backend (ringkasanBulan) + 12 bulan terakhir. */
+function isiDropdownBulan() {
+  const selR = $("#riwayatBulan"), selD = $("#distribusiBulan");
+  if (!selR || !selD) return;
+  const nilaiR = selR.value || bulanIni(), nilaiD = selD.value || bulanIni();
+  const bulanSet = new Set(daftarBulanTerakhir(12).concat(Object.keys(state.ringkasanBulan), [nilaiR, nilaiD, bulanIni()]));
+  const daftar = Array.from(bulanSet).filter(ym => /^\d{4}-\d{2}$/.test(ym)).sort().reverse();
+  const labelR = ym => { const r = state.ringkasanBulan[ym] || {};
+    return namaBulanYm(ym) + (r.masuk != null && r.keluar != null
+      ? " — " + Number(r.masuk).toLocaleString("id-ID") + " masuk · " + Number(r.keluar).toLocaleString("id-ID") + " keluar" : ""); };
+  const labelD = ym => { const r = state.ringkasanBulan[ym] || {};
+    return namaBulanYm(ym) + (r.distribusi != null
+      ? " — " + Number(r.distribusi).toLocaleString("id-ID") + " distribusi" : ""); };
+  selR.innerHTML = daftar.map(ym => '<option value="' + ym + '">' + esc(labelR(ym)) + "</option>").join("");
+  selD.innerHTML = daftar.map(ym => '<option value="' + ym + '">' + esc(labelD(ym)) + "</option>").join("");
+  selR.value = nilaiR; selD.value = nilaiD;
+}
+const CACHE_RINGKASAN_KEY = "tatasurat_ringkasan_bulan_v1";
+/* Backend lama belum mengirim ringkasanBulan: lengkapi jumlah 12 bulan
+   terakhir di latar (berurutan, berjeda, ter-cache 15 menit) agar galeri
+   dan dropdown tetap berjumlah tanpa memperlambat landing. */
+async function lengkapiRingkasanBulan() {
+  if (state.ringkasanDariBackend || state.melengkapiRingkasan || DEMO) return;
+  state.melengkapiRingkasan = true;
+  try {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_RINGKASAN_KEY) || "null");
+      if (c && Date.now() - c.waktu < 15 * 60 * 1000 && c.data) {
+        Object.keys(c.data).forEach(ym => { const r = c.data[ym]; catatRingkasan(ym, r.masuk, r.keluar, r.distribusi); });
+        isiDropdownBulan(); renderGaleri();
+      }
+    } catch (e) { /* abaikan */ }
+    const kurang = daftarBulanTerakhir(12).filter(ym => {
+      const r = state.ringkasanBulan[ym] || {};
+      return r.masuk == null || r.keluar == null || r.distribusi == null;
+    });
+    for (let i = 0; i < kurang.length && !state.ringkasanDariBackend; i += 3) {
+      await Promise.all(kurang.slice(i, i + 3).map(async ym => {
+        try {
+          const data = await api("publicData", { bulan: ym });
+          if (!serapRingkasanBackend(data.ringkasanBulan)) {
+            catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
+          }
+        } catch (e) { /* bulan ini dicoba lagi pada pemuatan berikutnya */ }
+      }));
+      isiDropdownBulan(); renderGaleri();
+      if (i + 3 < kurang.length) await new Promise(res => setTimeout(res, 250));
+    }
+    try { localStorage.setItem(CACHE_RINGKASAN_KEY, JSON.stringify({ waktu: Date.now(), data: state.ringkasanBulan })); } catch (e) { /* abaikan */ }
+  } finally { state.melengkapiRingkasan = false; }
+}
+function isiDropdownSk(rows) {
+  rows = rows || [];
+  const perBulan = {}, perTahun = {};
+  rows.forEach(r => {
+    const ym = String(r.tanggalSk || "").slice(0, 7), th = String(r.tanggalSk || "").slice(0, 4);
+    if (/^\d{4}-\d{2}$/.test(ym)) perBulan[ym] = (perBulan[ym] || 0) + 1;
+    if (/^\d{4}$/.test(th)) perTahun[th] = (perTahun[th] || 0) + 1;
+  });
+  const selB = $("#skBulan"), selT = $("#skTahun"), selK = $("#skKategori");
+  if (selB) { const cur = selB.value;
+    selB.innerHTML = '<option value="">Semua bulan</option>' + Object.keys(perBulan).sort().reverse()
+      .map(ym => '<option value="' + ym + '">' + namaBulanYm(ym) + " — " + perBulan[ym].toLocaleString("id-ID") + " SK</option>").join("");
+    selB.value = cur; }
+  if (selT) { const cur = selT.value;
+    selT.innerHTML = '<option value="">Semua tahun</option>' + Object.keys(perTahun).sort().reverse()
+      .map(th => '<option value="' + th + '">' + th + " — " + perTahun[th].toLocaleString("id-ID") + " SK</option>").join("");
+    selT.value = cur; }
+  if (selK) { const cur = selK.value;
+    const kats = Array.from(new Set(rows.map(r => r.kategori).filter(Boolean).concat(KATEGORI_SK)));
+    selK.innerHTML = '<option value="">Semua kategori</option>' + kats.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("");
+    selK.value = cur; }
+}
 function renderGaleri() {
   const el = $("#galeriGrid"); if (!el) return;
-  const sekarang = new Date();
-  const bulanAktif = $("#riwayatBulan").value || bulanIni();
-  const daftar = [];
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(sekarang.getFullYear(), sekarang.getMonth() - i, 1);
-    daftar.push({ ym: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), nama: NAMA_BULAN[d.getMonth()] + " " + d.getFullYear() });
-  }
+  const bulanAktif = ($("#riwayatBulan") && $("#riwayatBulan").value) || bulanIni();
+  const daftar = daftarBulanTerakhir(12).map(ym => ({ ym: ym, nama: namaBulanYm(ym) }));
   const tampil = state.galeriSemua ? daftar : daftar.slice(0, 6);
   const top = $("#galeriToggleTop");
   if (top) { top.textContent = state.galeriSemua ? "Tampilkan sedikit" : "Lihat semua"; top.onclick = () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); }; }
+  const totalOf = ym => { const r = state.ringkasanBulan[ym] || {};
+    return (r.masuk != null && r.keluar != null && r.distribusi != null) ? r.masuk + r.keluar + r.distribusi : null; };
+  const maks = Math.max(1, ...tampil.map(b => totalOf(b.ym) || 0));
   el.innerHTML = tampil.map(b => {
-    const aktif = b.ym === bulanAktif && state.publik;
-    const masuk = aktif ? (state.publik.suratMasuk || []).length : null;
-    const keluar = aktif ? (state.publik.suratKeluar || []).length : null;
-    const dist = aktif && ($("#distribusiBulan").value || bulanAktif) === b.ym ? (state.publik.distribusi || []).length : null;
-    const total = aktif ? masuk + keluar + (dist || 0) : null;
-    const baris = (label, v) => '<div class="galeri-row"><span>' + label + "</span><strong>" + (v == null ? "—" : v.toLocaleString("id-ID")) + "</strong></div>";
-    return '<div class="galeri-card' + (b.ym === bulanAktif ? " active" : "") + '"><div class="galeri-head"><strong>' + b.nama + "</strong>" +
+    const r = state.ringkasanBulan[b.ym] || {};
+    const total = totalOf(b.ym);
+    const baris = (label, v) => '<div class="galeri-row"><span>' + label + "</span><strong>" + (v == null ? "—" : Number(v).toLocaleString("id-ID")) + "</strong></div>";
+    return '<div class="galeri-card' + (b.ym === bulanAktif ? " active" : "") + '" role="button" tabindex="0" data-galeri-card="' + b.ym + '" aria-label="Buka riwayat surat ' + esc(b.nama) + '">' +
+      '<div class="galeri-head"><strong>' + b.nama + "</strong>" +
       (total == null ? "" : '<span class="badge beige">' + total.toLocaleString("id-ID") + " surat</span>") + "</div>" +
-      (total ? '<div class="galeri-bar"><span style="width:' + Math.min(100, Math.max(4, total / 6)) + '%"></span></div>' : "") +
-      baris("Surat masuk", masuk) + baris("Surat keluar", keluar) + baris("Distribusi", dist) +
+      (total ? '<div class="galeri-bar"><span style="width:' + Math.min(100, Math.max(4, total / maks * 100)) + '%"></span></div>' : "") +
+      baris("Surat masuk", r.masuk) + baris("Surat keluar", r.keluar) + baris("Distribusi", r.distribusi) +
       '<button type="button" class="btn btn-outline btn-sm galeri-btn" data-galeri="' + b.ym + '">Riwayat Surat</button></div>';
   }).join("");
-  $$("#galeriGrid [data-galeri]").forEach(b => b.addEventListener("click", () => {
-    $("#riwayatBulan").value = b.dataset.galeri;
-    $("#distribusiBulan").value = b.dataset.galeri;
+  const buka = ym => {
+    $("#riwayatBulan").value = ym;
+    $("#distribusiBulan").value = ym;
     state.halaman.riwayat = 1; state.halaman.distribusi = 1;
     loadPublik();
     const r = $("#riwayat"); if (r) r.scrollIntoView({ behavior: "smooth" });
-  }));
+  };
+  $$("#galeriGrid [data-galeri-card]").forEach(c => {
+    c.addEventListener("click", () => buka(c.dataset.galeriCard));
+    c.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); buka(c.dataset.galeriCard); } });
+  });
 }
-function agendaItem(iso) {
-  const d = new Date(iso + "T00:00:00");
-  const hol = HARI_LIBUR[iso];
-  const label = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
-  return '<div class="agenda-item"><strong>' + esc(label) + "</strong><span>" +
-    (hol ? '<span class="badge red">Libur</span> ' + esc(hol) : d.getDay() === 0 ? '<span class="badge red">Minggu</span> Hari libur mingguan' : "Hari kerja — lihat agenda lengkap") +
-    "</span></div>";
+
+/* ---------- Kalender Agenda live (agendaumum07) ---------- */
+const AGENDA_API_URL = (CFG.AGENDA_API_URL || "https://script.google.com/a/macros/ar-raniry.ac.id/s/AKfycby8l8YBUZ4PJPWj3KmI4y6cjCPqYyttEVE2WBiyyvgrMVzFNnhBZ-UB0T2M2V7vsUBK/exec").trim();
+const CACHE_AGENDA_KEY = "tatasurat_agenda_v1";
+function tglIsoDari(v) {
+  const t = String(v || "");
+  const m = t.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const d = new Date(t);
+  if (isNaN(d)) return "";
+  const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  return wib.getUTCFullYear() + "-" + String(wib.getUTCMonth() + 1).padStart(2, "0") + "-" + String(wib.getUTCDate()).padStart(2, "0");
 }
-function renderAgendaCols(isoPilih) {
-  const hariIniEl = $("#kegiatanHariIni"); if (!hariIniEl) return;
-  const dasar = isoPilih || hariIni();
-  hariIniEl.innerHTML = agendaItem(dasar);
-  const d0 = new Date(dasar + "T00:00:00");
-  let tiga = "";
-  for (let i = 1; i <= 3; i++) {
-    const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i);
-    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    tiga += agendaItem(iso);
+function jamAgenda(v) {
+  const t = String(v || "").trim();
+  if (!t) return "";
+  if (/^\d{4}-\d{2}-\d{2}T/.test(t)) {
+    const d = new Date(t);
+    if (!isNaN(d)) {
+      const menit = (d.getUTCHours() * 60 + d.getUTCMinutes() + 7 * 60) % (24 * 60);
+      return String(Math.floor(menit / 60)).padStart(2, "0") + ":" + String(menit % 60).padStart(2, "0");
+    }
   }
-  $("#kegiatanTigaHari").innerHTML = tiga;
-  $("#pinjamKendaraan").innerHTML = '<div class="agenda-item"><span>Booking kendaraan dan aula dikelola pada agenda umum universitas.</span></div>' +
-    '<a class="btn btn-outline btn-sm" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka Pinjam Kendaraan</a>';
+  const m = t.match(/(\d{1,2}):(\d{2})/);
+  return m ? m[1].padStart(2, "0") + ":" + m[2] : "";
+}
+function normalisasiAgenda(data) {
+  const kegiatan = (Array.isArray(data.agenda) ? data.agenda : []).map(a => ({
+    nama: a.nama || a.namaKegiatan || "Kegiatan",
+    penyelenggara: a.penyelenggara || a.fakultas || "",
+    ruangan: a.ruangan || "",
+    mulai: tglIsoDari(a.tglMulai), selesai: tglIsoDari(a.tglSelesai || a.tglMulai),
+    jamMulai: jamAgenda(a.jamMulai || a.waktuMulai), jamSelesai: jamAgenda(a.jamSelesai || a.waktuSelesai),
+    status: a.status || ""
+  })).filter(a => a.mulai);
+  const terlihat = new Set();
+  const pinjaman = (Array.isArray(data.pinjamanKendaraan) ? data.pinjamanKendaraan : []).map(k => ({
+    kendaraan: k.kendaraan || k.vehicleId || "Kendaraan",
+    pemohon: k.pemohon || k.unit || "", tujuan: k.tujuan || "",
+    mulai: tglIsoDari(k.tglMulai), selesai: tglIsoDari(k.tglSelesai || k.tglMulai),
+    jamMulai: jamAgenda(k.jamMulai), jamSelesai: jamAgenda(k.jamSelesai),
+    supir: k.supir || "", status: k.status || ""
+  })).filter(k => {
+    if (!k.mulai) return false;
+    const kunci = [k.kendaraan, k.pemohon, k.tujuan, k.mulai, k.selesai].join("|").toLowerCase();
+    if (terlihat.has(kunci)) return false;
+    terlihat.add(kunci); return true;
+  });
+  return {
+    kegiatan: kegiatan, pinjaman: pinjaman,
+    ruangan: Array.isArray(data.ruangan) ? data.ruangan : [],
+    kendaraan: Array.isArray(data.kendaraan) ? data.kendaraan : []
+  };
+}
+async function loadAgenda(paksa) {
+  if (state.memuatAgenda) return;
+  if (!state.agenda) {
+    try {
+      const c = JSON.parse(localStorage.getItem(CACHE_AGENDA_KEY) || "null");
+      if (c && c.data) { state.agenda = c.data; state.agendaDiperbarui = c.waktu; renderAgendaSemua(); }
+    } catch (e) { /* abaikan */ }
+  }
+  if (!paksa && state.agendaDiperbarui && Date.now() - state.agendaDiperbarui < 5 * 60 * 1000) return;
+  state.memuatAgenda = true;
+  const upd = $("#agendaUpdated");
+  if (upd && !state.agenda) upd.textContent = "Memuat data agenda…";
+  try {
+    const url = AGENDA_API_URL + (AGENDA_API_URL.includes("?") ? "&" : "?") + "action=getInitialData&_=" + Date.now();
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!data || !Array.isArray(data.agenda)) throw new Error("Format data agenda tidak sesuai.");
+    state.agenda = normalisasiAgenda(data);
+    state.agendaDiperbarui = Date.now();
+    state.agendaGagal = false;
+    try { localStorage.setItem(CACHE_AGENDA_KEY, JSON.stringify({ waktu: state.agendaDiperbarui, data: state.agenda })); } catch (e) { /* abaikan */ }
+  } catch (e) {
+    state.agendaGagal = true;
+  } finally {
+    state.memuatAgenda = false;
+    renderAgendaSemua();
+  }
+}
+function kegiatanPada(iso) {
+  return ((state.agenda && state.agenda.kegiatan) || []).filter(a => a.mulai <= iso && iso <= (a.selesai || a.mulai))
+    .sort((a, b) => (a.jamMulai || "").localeCompare(b.jamMulai || ""));
+}
+function pinjamanPada(iso) {
+  return ((state.agenda && state.agenda.pinjaman) || []).filter(k => k.mulai <= iso && iso <= (k.selesai || k.mulai));
+}
+function isoTambahHari(iso, n) {
+  const d = new Date(iso + "T00:00:00");
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+}
+function itemKegiatan(a, tampilTanggal) {
+  const jam = [a.jamMulai, a.jamSelesai].filter(Boolean).join("–");
+  const meta = [tampilTanggal ? tglSingkat(a.mulai) + (a.selesai && a.selesai !== a.mulai ? " – " + tglSingkat(a.selesai) : "") : "",
+    jam ? jam + " WIB" : "", a.ruangan, a.penyelenggara].filter(Boolean).join(" · ");
+  return '<div class="agenda-item"><strong>' + esc(a.nama) + "</strong>" + (meta ? "<span>" + esc(meta) + "</span>" : "") + "</div>";
+}
+function itemPinjaman(k) {
+  const jam = [k.jamMulai, k.jamSelesai].filter(Boolean).join("–");
+  const meta = [tglSingkat(k.mulai) + (k.selesai && k.selesai !== k.mulai ? " – " + tglSingkat(k.selesai) : ""),
+    jam ? jam + " WIB" : "", k.pemohon, k.tujuan].filter(Boolean).join(" · ");
+  return '<div class="agenda-item"><strong>' + esc(k.kendaraan) + "</strong><span>" + esc(meta) + "</span>" +
+    (k.status ? '<span>' + badgeStatus(k.status) + "</span>" : "") + "</div>";
+}
+function renderAgendaCols() {
+  const elHari = $("#kegiatanHariIni"); if (!elHari) return;
+  const hari = hariIni();
+  const hariIniList = kegiatanPada(hari);
+  let tigaList = [];
+  for (let i = 1; i <= 3; i++) tigaList = tigaList.concat(kegiatanPada(isoTambahHari(hari, i)).map(a => Object.assign({ _iso: isoTambahHari(hari, i) }, a)));
+  const pinjamanTerdekat = ((state.agenda && state.agenda.pinjaman) || [])
+    .filter(k => (k.selesai || k.mulai) >= hari)
+    .sort((a, b) => a.mulai.localeCompare(b.mulai));
+  const setBadge = (id, n) => { const b = $(id); if (b) b.textContent = state.agenda ? n.toLocaleString("id-ID") : ""; };
+  setBadge("#badgeHariIni", hariIniList.length);
+  setBadge("#badgeTigaHari", tigaList.length);
+  setBadge("#badgeKendaraan", pinjamanTerdekat.length);
+  const kosong = teks => '<div class="agenda-item"><span class="muted">' + teks + "</span></div>";
+  elHari.innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data agenda belum dapat dimuat." : "Memuat…")
+    : hariIniList.length ? hariIniList.map(a => itemKegiatan(a, false)).join("") : kosong("Tidak ada kegiatan hari ini.");
+  $("#kegiatanTigaHari").innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data agenda belum dapat dimuat." : "Memuat…")
+    : tigaList.length ? tigaList.slice(0, 8).map(a => itemKegiatan(a, true)).join("") : kosong("Tidak ada kegiatan tiga hari ke depan.");
+  $("#pinjamKendaraan").innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data kendaraan belum dapat dimuat." : "Memuat…")
+    : pinjamanTerdekat.length ? pinjamanTerdekat.slice(0, 5).map(itemPinjaman).join("") : kosong("Tidak ada pinjaman kendaraan terdekat.");
+}
+function renderAgendaSemua() {
+  const sum = $("#agendaSummary"), upd = $("#agendaUpdated");
+  if (upd) upd.textContent = state.agendaDiperbarui
+    ? "Diperbarui " + waktuIndo(new Date(state.agendaDiperbarui).toISOString()) + (state.agendaGagal ? " (pembaruan terakhir gagal)" : "")
+    : state.agendaGagal ? "Gagal memuat data agenda — gunakan tombol Buka di Tab Baru." : "Memuat data agenda…";
+  if (sum) {
+    if (state.agenda) {
+      const hari = hariIni();
+      const mendatang = state.agenda.kegiatan.filter(a => (a.selesai || a.mulai) >= hari).length;
+      const pinjamMendatang = state.agenda.pinjaman.filter(k => (k.selesai || k.mulai) >= hari).length;
+      const chips = [mendatang.toLocaleString("id-ID") + " kegiatan mendatang",
+        state.agenda.ruangan.length ? state.agenda.ruangan.length.toLocaleString("id-ID") + " aula/ruangan" : "",
+        state.agenda.kendaraan.length ? state.agenda.kendaraan.length.toLocaleString("id-ID") + " kendaraan" : "",
+        pinjamMendatang.toLocaleString("id-ID") + " pinjaman kendaraan mendatang"].filter(Boolean);
+      sum.innerHTML = chips.map(c => '<span class="agenda-chip">' + esc(c) + "</span>").join("");
+    } else {
+      sum.innerHTML = state.agendaGagal
+        ? '<span class="agenda-chip">Data live belum dapat dimuat dari sumber agenda.</span>' : "";
+    }
+  }
+  renderAgendaCols();
+  renderCalendar();
 }
 /* Cache data publik di peramban: tampil seketika dari cache terakhir,
    lalu perbarui diam-diam dari server (stale-while-revalidate). */
@@ -495,30 +748,38 @@ function skeletonPublik() {
   $("#pengumumanList").innerHTML = skel;
   $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
 }
-function terapkanPublik(data, bulan) {
+function terapkanPublik(data, bulan, bulanDist) {
+  bulanDist = bulanDist || bulan;
   state.publik = data; state.publikBulan = bulan;
+  serapRingkasanBackend(data.ringkasanBulan);
+  catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, bulanDist === bulan ? (data.distribusi || []).length : null);
+  if (bulanDist !== bulan) catatRingkasan(bulanDist, null, null, (data.distribusi || []).length);
+  isiDropdownBulan();
   const peng = data.pengaturan || {};
   const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan");
   $("#heroJudul").textContent = judulTampil;
-  $("#brandJudul").textContent = "Manajemen Tata Persuratan dan Agenda";
+  $("#brandInstansi").textContent = NAMA_INSTANSI;
+  $("#brandJudul").textContent = "Sub Bagian Umum dan Rumah Tangga";
   document.title = "TataSurat — " + judulTampil + " " + NAMA_INSTANSI;
-  $("#heroSubjudul").textContent = "Pencatatan surat masuk dan surat keluar, distribusi, arsip per bulan, serta pengumuman resmi — tertata rapi dalam satu layanan yang bersih dan mudah ditelusuri.";
+  const subBackend = String(peng.subjudul || "").trim();
+  $("#heroSubjudul").textContent = (subBackend && subBackend !== "Manajemen Tata Persuratan UIN Ar-Raniry Banda Aceh")
+    ? subBackend : (CFG.SUBJUDUL || subBackend);
   $("#heroStats").innerHTML = statCards(data.statistik);
-  const kats = Array.from(new Set((data.arsipSk || []).map(r => r.kategori).filter(Boolean).concat(KATEGORI_SK)));
-  const sel = $("#skKategori"), cur = sel.value;
-  sel.innerHTML = '<option value="">Semua</option>' + kats.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("");
-  sel.value = cur;
+  isiDropdownSk(data.arsipSk || []);
   const s = data.sinkronisasi || {};
-  const bagian = [["surat", s.surat], ["distribusi", s.distribusi], ["SK", s.sk]].filter(x => x[1]);
+  const bagian = [["Surat", s.surat], ["Distribusi", s.distribusi], ["Arsip SK", s.sk]]
+    .filter(x => x[1] && (x[1].waktu || x[1]));
   $("#syncInfo").textContent = DEMO
     ? "Mode Demo: data contoh lokal, belum ada sinkronisasi server."
-    : "Sinkronisasi terakhir: " + (bagian.length ? bagian.map(x => x[0] + " " + waktuIndo(x[1])).join(" · ") : "—");
-  const namaBulan = NAMA_BULAN[Number(bulan.slice(5, 7)) - 1] + " " + bulan.slice(0, 4);
+    : "Sinkronisasi terakhir: " + (bagian.length
+      ? bagian.map(x => x[0] + " " + waktuIndo(x[1])).join(" · ") : "—");
+  const skSync = $("#skSyncInfo");
+  if (skSync) skSync.textContent = (!DEMO && s.sk && (s.sk.waktu || s.sk))
+    ? " (sinkronisasi terakhir " + waktuIndo(s.sk) + ")" : "";
+  const namaBulan = namaBulanYm(bulan);
   const nMasuk = (data.suratMasuk || []).length, nKeluar = (data.suratKeluar || []).length, nDist = (data.distribusi || []).length;
   $("#tabMasukN").textContent = "(" + nMasuk.toLocaleString("id-ID") + ")";
   $("#tabKeluarN").textContent = "(" + nKeluar.toLocaleString("id-ID") + ")";
-  $("#riwayatRingkasan").textContent = namaBulan + " · " + nMasuk.toLocaleString("id-ID") + " surat masuk · " + nKeluar.toLocaleString("id-ID") + " surat keluar";
-  $("#distribusiRingkasan").textContent = namaBulan + " · " + nDist.toLocaleString("id-ID") + " distribusi";
   $("#skRingkasan").textContent = "Semua SK · " + (data.arsipSk || []).length.toLocaleString("id-ID") + " SK terarsip · terbaru lebih dulu";
   $("#bulanIniInfo").textContent = bulan === bulanIni()
     ? "Bulan ini (" + namaBulan + "): " + nMasuk.toLocaleString("id-ID") + " masuk · " + nKeluar.toLocaleString("id-ID") + " keluar · " + nDist.toLocaleString("id-ID") + " distribusi." : "";
@@ -526,7 +787,7 @@ function terapkanPublik(data, bulan) {
   $("#arsipTercatat").innerHTML = "<strong>Arsip tercatat</strong><br>" +
     [st.suratMasuk, st.suratKeluar, st.distribusi].map((v, i) => (v == null ? "—" : Number(v).toLocaleString("id-ID")) + " " + ["surat masuk", "surat keluar", "distribusi"][i]).join(" · ") +
     " · " + (data.arsipSk || []).length.toLocaleString("id-ID") + " arsip SK · " + (data.pengumuman || []).length.toLocaleString("id-ID") + " pengumuman aktif";
-  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri(); renderAgendaCols();
+  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri();
 }
 async function loadPublik(opsi) {
   const senyap = !!(opsi && opsi.senyap);
@@ -535,7 +796,7 @@ async function loadPublik(opsi) {
   const bulanDist = $("#distribusiBulan").value || bulan;
   if (!state.publik || state.publikBulan !== bulan) {
     const cache = bacaCachePublik(bulan, bulanDist);
-    if (cache) terapkanPublik(cache, bulan);
+    if (cache) terapkanPublik(cache, bulan, bulanDist);
     else if (!senyap) skeletonPublik();
   }
   state.memuatPublik = true;
@@ -553,7 +814,7 @@ async function loadPublik(opsi) {
     simpanCachePublik(bulan, bulanDist, data);
     if (sig !== state.publikSig || state.publikBulan !== bulan || !state.publik) {
       state.publikSig = sig;
-      terapkanPublik(data, bulan);
+      terapkanPublik(data, bulan, bulanDist);
     } else {
       syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "");
     }
@@ -564,17 +825,38 @@ async function loadPublik(opsi) {
       $("#pengumumanList").innerHTML = '<p class="muted">Gagal memuat data: ' + esc(e.message) + "</p>";
     }
   } finally { state.memuatPublik = false; }
+  if (state.publik && !state.ringkasanDariBackend) {
+    /* Lengkapi jumlah bulan lain saat peramban senggang agar landing
+       tidak melambat (backend baru mengirim ringkasanBulan sekaligus). */
+    const jalan = () => lengkapiRingkasanBulan();
+    if (window.requestIdleCallback) requestIdleCallback(jalan, { timeout: 1500 });
+    else setTimeout(jalan, 600);
+  }
 }
 /* Real-time: perbarui diam-diam tiap 60 detik saat tab terlihat dan
    setiap kali pengguna kembali ke tab, tanpa memuat ulang halaman. */
 setInterval(() => {
   if (!document.hidden && !$("#landing").hidden && !DEMO) loadPublik({ senyap: true });
+  if (!document.hidden && !$("#landing").hidden) loadAgenda(false);
 }, 60000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#landing").hidden && !DEMO) loadPublik({ senyap: true });
 });
 /* Kalender agenda */
+function renderDaftarLibur() {
+  const el = $("#daftarLibur"); if (!el) return;
+  const cur = state.calCursor, y = cur.getFullYear(), m = cur.getMonth();
+  const daftar = Object.keys(HARI_LIBUR)
+    .filter(iso => { const d = new Date(iso + "T00:00:00"); return d.getFullYear() === y && d.getMonth() === m; })
+    .sort();
+  el.innerHTML = daftar.length
+    ? '<strong class="daftar-libur-judul">Hari libur ' + esc(cur.toLocaleDateString("id-ID", { month: "long", year: "numeric" })) + ":</strong> " +
+      daftar.map(iso => '<span class="badge red">' + esc(tglSingkat(iso)) + "</span> " + esc(HARI_LIBUR[iso])).join(" · ")
+    : '<span class="muted small">Tidak ada hari libur nasional/cuti bersama pada ' +
+      esc(cur.toLocaleDateString("id-ID", { month: "long", year: "numeric" })) + ".</span>";
+}
 function renderCalendar() {
+  const cal = $("#calendar"); if (!cal) return;
   const cur = state.calCursor, y = cur.getFullYear(), m = cur.getMonth();
   $("#calTitle").textContent = cur.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
   const first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay());
@@ -584,21 +866,31 @@ function renderCalendar() {
     const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
     const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const hol = HARI_LIBUR[iso];
+    const nKegiatan = kegiatanPada(iso).length, nKendaraan = pinjamanPada(iso).length;
     const cls = ["cal-day", d.getMonth() !== m ? "other" : "", d.getDay() === 0 ? "sunday" : "", hol ? "holiday" : "", iso === today ? "today" : ""].join(" ");
-    html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '"><span class="num">' + d.getDate() + "</span>" +
-      (hol ? '<span class="hol">' + esc(hol) + "</span>" : "") + "</button>";
+    html += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '"><span class="num">' + d.getDate() +
+      (nKegiatan ? ' <span class="cal-count" title="' + nKegiatan + ' kegiatan">' + nKegiatan + "</span>" : "") +
+      (nKendaraan ? ' <span class="cal-count kendaraan" title="' + nKendaraan + ' pinjaman kendaraan">' + nKendaraan + "</span>" : "") +
+      "</span>" + (hol ? '<span class="hol">' + esc(hol) + "</span>" : "") + "</button>";
   }
-  $("#calendar").innerHTML = html;
+  cal.innerHTML = html;
+  renderDaftarLibur();
   $$("#calendar [data-cal-date]").forEach(b => b.addEventListener("click", () => {
     const iso = b.dataset.calDate, hol = HARI_LIBUR[iso];
-    renderAgendaCols(iso);
     const d = new Date(iso + "T00:00:00");
     const namaHari = d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    openModal(namaHari,
-      (hol ? '<p><span class="badge red">Hari libur</span> <strong>' + esc(hol) + "</strong></p>"
-           : d.getDay() === 0 ? '<p><span class="badge red">Minggu</span> Hari libur mingguan.</p>'
-           : "<p>Hari kerja. Lihat kegiatan pada agenda lengkap.</p>"),
-      '<a class="btn btn-primary" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka Agenda Lengkap</a><button type="button" class="btn btn-outline" data-close-modal>Tutup</button>');
+    const keg = kegiatanPada(iso), ken = pinjamanPada(iso);
+    let isi = "";
+    if (hol) isi += '<p><span class="badge red">Hari libur</span> <strong>' + esc(hol) + "</strong></p>";
+    else if (d.getDay() === 0) isi += '<p><span class="badge red">Minggu</span> Hari libur mingguan.</p>';
+    isi += "<h4>Agenda &amp; Booking Aula (" + keg.length + ")</h4>" +
+      (keg.length ? '<div class="agenda-list">' + keg.map(a => itemKegiatan(a, true)).join("") + "</div>"
+        : '<p class="muted">' + (state.agenda ? "Tidak ada kegiatan/booking aula pada tanggal ini." : "Data agenda belum termuat.") + "</p>");
+    isi += "<h4>Pinjam Kendaraan (" + ken.length + ")</h4>" +
+      (ken.length ? '<div class="agenda-list">' + ken.map(itemPinjaman).join("") + "</div>"
+        : '<p class="muted">' + (state.agenda ? "Tidak ada pinjaman kendaraan pada tanggal ini." : "Data kendaraan belum termuat.") + "</p>");
+    openModal(namaHari, isi,
+      '<a class="btn btn-primary" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka di Tab Baru</a><button type="button" class="btn btn-outline" data-close-modal>Tutup</button>');
   }));
 }
 /* Login */
@@ -610,7 +902,7 @@ function showLogin() {
   openModal("Login Admin",
     (DEMO ? '<div class="notice warn">Mode Demo — gunakan kata sandi <strong>demo</strong> untuk peran apa pun.</div>' : "") +
     '<form id="loginForm" class="stack">' +
-    '<label>Peran<select name="role" required>' + opts + "</select></label>" +
+    '<fieldset class="role-fieldset"><legend>Peran</legend><div class="role-grid">' + opts + "</div></fieldset>" +
     '<label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>' +
     '<button class="btn btn-primary" type="submit">Masuk</button></form>');
   $("#loginForm").addEventListener("submit", async e => {
@@ -662,12 +954,51 @@ function showLanding() {
 function renderDashNav() {
   const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
   const byId = {}; VIEWS.forEach(v => byId[v[0]] = v);
+  const tombol = v => '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
+    "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>";
   $("#dashNav").innerHTML = grup.map(g =>
-    '<div class="nav-group">' + g[0] + "</div>" + g[1].filter(id => byId[id]).map(id => { const v = byId[id]; return (
-    '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
-    "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>"); }).join("")
+    '<div class="nav-group">' + g[0] + "</div>" + g[1].filter(id => byId[id]).map(id => tombol(byId[id])).join("")
   ).join("");
   $$("#dashNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
+  /* Ponsel: nav bawah 5 item + sheet Lainnya bergrup Arsip/Kelola/Akun. */
+  const bawah = [["ringkasan", "Ringkasan"], ["masuk", "Masuk"], ["keluar", "Keluar"], ["distribusi", "Distribusi"]];
+  const diLainnya = ["arsip-distribusi", "sk", "pengumuman", "penerima", "pengaturan"].includes(state.dashView);
+  const bottom = $("#dashBottomNav");
+  if (bottom) {
+    bottom.innerHTML = bawah.map(([id, label]) => { const v = byId[id]; return (
+      '<button type="button" data-view="' + id + '" class="' + (state.dashView === id ? "active" : "") + '">' + ICONS[v[2]] + "<span>" + label + "</span></button>"); }).join("") +
+      '<button type="button" id="btnDashLainnya" class="' + (diLainnya ? "active" : "") + '">' + ICONS.pengaturan + "<span>Lainnya</span></button>";
+    $$("#dashBottomNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
+    const btnLain = $("#btnDashLainnya");
+    if (btnLain) btnLain.addEventListener("click", bukaSheetLainnya);
+  }
+  const sheetGrup = [["Arsip", ["arsip-distribusi", "sk"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
+  const sheetBody = $("#dashSheetBody");
+  if (sheetBody) {
+    sheetBody.innerHTML = sheetGrup.map(g =>
+      '<div class="nav-group">' + g[0] + "</div>" + g[1].filter(id => byId[id]).map(id => tombol(byId[id])).join("")
+    ).join("") +
+      '<div class="nav-group">Akun</div>' +
+      '<p class="muted small sheet-akun">Masuk sebagai <strong>' + esc(state.namaRole || ROLES[state.role] || "Admin") + "</strong></p>" +
+      '<button type="button" id="sheetKeLanding">' + ICONS.info + "<span>Lihat Situs</span></button>" +
+      '<button type="button" id="sheetLogout">' + ICONS.login + "<span>Logout</span></button>";
+    $$("#dashSheetBody [data-view]").forEach(b => b.addEventListener("click", () => { tutupSheetLainnya(); renderDashView(b.dataset.view); }));
+    const keLanding = $("#sheetKeLanding"); if (keLanding) keLanding.addEventListener("click", () => { tutupSheetLainnya(); showLanding(); });
+    const lo = $("#sheetLogout"); if (lo) lo.addEventListener("click", () => { tutupSheetLainnya(); logout(true); });
+  }
+}
+function bukaSheetLainnya() { const b = $("#dashSheetBackdrop"); if (b) b.hidden = false; }
+function tutupSheetLainnya() { const b = $("#dashSheetBackdrop"); if (b) b.hidden = true; }
+/* Tabel arsip dashboard di ponsel tampil sebagai kartu: beri data-label
+   dari kepala kolom agar CSS bisa menampilkannya per baris. */
+function labeliTabelDashboard(root) {
+  $$("table", root || document).forEach(t => {
+    const heads = $$("thead th", t).map(th => th.textContent.trim());
+    if (!heads.length) return;
+    $$("tbody tr", t).forEach(tr => {
+      Array.from(tr.children).forEach((td, i) => { if (heads[i]) td.setAttribute("data-label", heads[i]); });
+    });
+  });
 }
 async function fetchList(collection, cari, bulan) {
   const data = await api("list", { collection: collection, cari: cari || "", bulan: bulan || "", limit: 500 });
@@ -1078,9 +1409,10 @@ async function viewSk(main) {
     btn.disabled = true; btn.textContent = "Menyimpan…";
     try {
       let pdfUrl = String(fd.get("pdfUrl") || "").trim();
+      let ukuranBerkas = edit.ukuranBerkas || "";
       const file = fd.get("pdfFile");
-      if (file && file.size) pdfUrl = (await uploadFile(file, "sk")).url;
-      await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), penandatangan: fd.get("penandatangan"), pdfUrl: pdfUrl } });
+      if (file && file.size) { const up = await uploadFile(file, "sk"); pdfUrl = up.url; ukuranBerkas = up.ukuranBerkas || file.size; }
+      await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), penandatangan: fd.get("penandatangan"), pdfUrl: pdfUrl, ukuranBerkas: ukuranBerkas } });
       state.editId[col] = ""; toast("Arsip SK tersimpan."); renderDashView("sk");
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan SK"; }
   });
@@ -1219,11 +1551,12 @@ function logout(showMsg) {
 function init() {
   $("#demoBanner").hidden = !DEMO;
   /* Nama instansi header persis TataSurat asli. */
-  $("#brandJudul").textContent = "Manajemen Tata Persuratan dan Agenda";
-  $("#heroJudul").textContent = "Manajemen Tata Persuratan dan Agenda Kegiatan";
+  $("#brandInstansi").textContent = NAMA_INSTANSI;
+  $("#brandJudul").textContent = "Sub Bagian Umum dan Rumah Tangga";
+  $("#heroJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan";
   $("#heroSubjudul").textContent = CFG.SUBJUDUL || "";
-  $("#linkAgenda").href = CFG.LINK_AGENDA || "#";
-  $("#linkDriveSk").href = CFG.LINK_DRIVE_SK || "#";
+  const linkAgenda = $("#linkAgenda"); if (linkAgenda) linkAgenda.href = CFG.LINK_AGENDA || "https://agendaumum07.vercel.app/";
+  isiDropdownBulan();
   $("#riwayatBulan").value = bulanIni();
   $("#distribusiBulan").value = bulanIni();
   renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols();
@@ -1238,7 +1571,7 @@ function init() {
   $("#btnLoginTop").addEventListener("click", showLogin);
   $$("[data-login-info]").forEach(b => b.addEventListener("click", showLogin));
   $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
-  $("#riwayatBulan").addEventListener("change", () => { state.halaman.riwayat = 1; loadPublik(); });
+  $("#riwayatBulan").addEventListener("change", () => { state.halaman.riwayat = 1; renderGaleri(); loadPublik(); });
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });
   $("#riwayatCari").addEventListener("input", () => { state.halaman.riwayat = 1; renderRiwayat(); });
   $("#distribusiCari").addEventListener("input", () => { state.halaman.distribusi = 1; renderDistribusiPublik(); });
@@ -1246,9 +1579,37 @@ function init() {
   $("#calPrev").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() - 1, 1); renderCalendar(); });
   $("#calNext").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() + 1, 1); renderCalendar(); });
   $("#calToday").addEventListener("click", () => { const n = new Date(); state.calCursor = new Date(n.getFullYear(), n.getMonth(), 1); renderCalendar(); });
+  const btnRefresh = $("#btnAgendaRefresh");
+  if (btnRefresh) btnRefresh.addEventListener("click", async () => {
+    btnRefresh.disabled = true; btnRefresh.textContent = "Memperbarui…";
+    await loadAgenda(true);
+    btnRefresh.disabled = false; btnRefresh.textContent = "Perbarui";
+    toast(state.agendaGagal ? "Gagal memperbarui data agenda." : "Data agenda diperbarui.", state.agendaGagal);
+  });
+  const sheetBackdrop = $("#dashSheetBackdrop"), sheetClose = $("#dashSheetClose");
+  if (sheetClose) sheetClose.addEventListener("click", tutupSheetLainnya);
+  if (sheetBackdrop) sheetBackdrop.addEventListener("click", e => { if (e.target === sheetBackdrop) tutupSheetLainnya(); });
+  const dashMain = $("#dashMain");
+  if (dashMain && window.MutationObserver) {
+    let melabeli = false;
+    new MutationObserver(() => {
+      if (melabeli) return;
+      melabeli = true;
+      labeliTabelDashboard(dashMain);
+      setTimeout(() => { melabeli = false; }, 0);
+    }).observe(dashMain, { childList: true, subtree: true });
+  }
   $("#btnLogout").addEventListener("click", () => logout(true));
   $("#btnKeLanding").addEventListener("click", showLanding);
+  /* Gerakan halus ringan: seksi muncul lembut saat digulir (ponsel terasa dinamis). */
+  if (window.IntersectionObserver && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const pengamat = new IntersectionObserver(entri => {
+      entri.forEach(e => { if (e.isIntersecting) { e.target.classList.add("reveal-visible"); pengamat.unobserve(e.target); } });
+    }, { threshold: 0.06 });
+    $$("#landing main > .band, #landing .layanan-card").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
+  }
   loadPublik();
+  loadAgenda(false);
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);

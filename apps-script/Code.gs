@@ -92,7 +92,7 @@ var COLLECTIONS = {
   },
   arsip_sk: {
     sheet: 'Arsip SK',
-    fields: ['id', 'nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl',
+    fields: ['id', 'nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl', 'ukuranBerkas',
       'createdAt', 'updatedAt']
   },
   pengumuman: {
@@ -125,7 +125,7 @@ var ROLES = {
   admin_masuk: { nama: 'Admin Surat Masuk', passwordProperty: 'PASS_ADMIN_MASUK' },
   admin_keluar: { nama: 'Admin Surat Keluar', passwordProperty: 'PASS_ADMIN_KELUAR' },
   admin_distribusi: { nama: 'Admin Distribusi Surat', passwordProperty: 'PASS_ADMIN_DISTRIBUSI' },
-  admin_sk: { nama: 'Admin Arsip SK', passwordProperty: 'PASS_ADMIN_SK' }
+  admin_sk: { nama: 'Admin SK', passwordProperty: 'PASS_ADMIN_SK' }
 };
 
 var ALL_ROLES = ['super_admin', 'admin_masuk', 'admin_keluar',
@@ -712,7 +712,7 @@ function uploadFile_(token, payload) {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   }
 
-  return { fileId: file.getId(), url: file.getUrl(), kategori: kategori };
+  return { fileId: file.getId(), url: file.getUrl(), kategori: kategori, ukuranBerkas: file.getSize() };
 }
 
 function getOrCreateSubfolder_(parent, name) {
@@ -751,10 +751,10 @@ function publicDataFresh_(payload) {
   var semuaSuratKeluar = readCollection_('surat_keluar');
   var suratKeluar = semuaSuratKeluar
     .filter(function (r) {
-      return monthOf_(r.tanggalKirim || r.tanggalSurat) === bulan;
+      return monthOf_(r.tanggalSurat || r.tanggalKirim) === bulan;
     })
     .map(maskRahasia_)
-    .sort(byDateDesc_('tanggalKirim', 'tanggalSurat'));
+    .sort(byDateDesc_('tanggalSurat', 'tanggalKirim'));
 
   var semuaDistribusi = readCollection_('distribusi');
   var distribusi = semuaDistribusi
@@ -776,8 +776,19 @@ function publicDataFresh_(payload) {
       }
     : { judul: DEFAULT_PENGATURAN.judul, subjudul: DEFAULT_PENGATURAN.subjudul };
 
+  var ringkasanBulan = {};
+  function catatBulan_(ym, kunci) {
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    if (!ringkasanBulan[ym]) ringkasanBulan[ym] = { masuk: 0, keluar: 0, distribusi: 0 };
+    ringkasanBulan[ym][kunci]++;
+  }
+  semuaSuratMasuk.forEach(function (r) { catatBulan_(monthOf_(r.tanggalTerima || r.tanggalSurat), 'masuk'); });
+  semuaSuratKeluar.forEach(function (r) { catatBulan_(monthOf_(r.tanggalSurat || r.tanggalKirim), 'keluar'); });
+  semuaDistribusi.forEach(function (r) { catatBulan_(monthOf_(r.tanggal), 'distribusi'); });
+
   return {
     bulan: bulan,
+    ringkasanBulan: ringkasanBulan,
     pengaturan: pengaturan,
     statistik: {
       suratMasuk: semuaSuratMasuk.length,
@@ -843,7 +854,7 @@ function publicData_(payload) {
   data.distribusi = pickFields_(data.distribusi,
     ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'jabatan', 'instansiPenerima', 'status', 'lampiranUrl']);
   data.arsipSk = pickFields_(data.arsipSk,
-    ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl']);
+    ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl', 'ukuranBerkas']);
   data.pengumuman = pickFields_(data.pengumuman, ['judul', 'isi', 'tanggal']);
   if (cache) {
     try {
@@ -1211,6 +1222,8 @@ function sinkronSkBase44() {
         tanggalSk: pick_(item, ['tanggalSk', 'tanggal_sk', 'tanggal']),
         judul: pick_(item, ['judul_sk', 'judul', 'title', 'nama', 'perihal']),
         kategori: pick_(item, ['kategori', 'category', 'jenis']),
+        penandatangan: pick_(item, ['penandatangan', 'signer', 'ditandatangani_oleh']),
+        ukuranBerkas: pick_(item, ['ukuranBerkas', 'ukuran_berkas', 'ukuran', 'file_size', 'fileSize', 'size']),
         pdfUrl: pick_(item, ['pdfUrl', 'pdf_url', 'file_url', 'url_pdf',
           'lampiran_url', 'url'])
       };
