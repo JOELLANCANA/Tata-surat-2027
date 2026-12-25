@@ -97,16 +97,18 @@ Endpoint adalah URL Web App Apps Script hasil deployment
   CORS — Apps Script Web App **tidak bisa memasang header CORS kustom**,
   dan pola `text/plain` + mengikuti redirect Google adalah cara standar
   yang didukung. Isi body tetap JSON.
-- **GET** mendukung `?action=ping` (cek hidup) dan `?action=publicData&bulan=YYYY-MM`
-  (kemudahan debug; frontend resmi memakai POST).
+- **GET** mendukung `?action=ping` (cek hidup),
+  `?action=publicData&bulan=YYYY-MM&tahun=YYYY`, dan
+  `?action=rekapTahun&tahun=YYYY` (kemudahan debug; frontend resmi memakai POST).
 - Respons selalu JSON: `{ok: true, data: ...}` atau `{ok: false, error: "..."}`.
 
 | Action       | Token | Payload | Data balasan |
 |--------------|-------|---------|--------------|
 | `ping`       | tidak | — | `{nama: "TataSurat API", waktu}` |
-| `publicData` | tidak | `{bulan: "YYYY-MM"}` | lihat di bawah |
+| `publicData` | tidak | `{tahun?, bulan?}` | lihat di bawah |
+| `rekapTahun` | tidak | `{tahun?}` | rekap tahunan ringan (tanpa riwayat) |
 | `login`      | tidak | `{role, password}` | `{token, role, namaRole}` |
-| `list`       | ya    | `{collection}` | array record collection itu |
+| `list`       | ya    | `{collection, tahun?, bulan?}` | array record collection itu (tersaring tahun/bulan bila diminta) |
 | `save`       | ya    | `{collection, record}` | record tersimpan (upsert per `id`; `id` kosong dibuatkan UUID) |
 | `delete`     | ya    | `{collection, id}` | `{deleted: true, id, collection}` |
 | `uploadFile` | ya    | `{nama, mime, base64, kategori}` | `{fileId, url, kategori, ukuranBerkas}` |
@@ -116,9 +118,28 @@ Endpoint adalah URL Web App Apps Script hasil deployment
 ```json
 {
   "bulan": "2026-12",
-  "ringkasanBulan": {"2026-12": {"masuk": 484, "keluar": 1, "distribusi": 114}},
+  "tahun": 2026,
+  "tahunBerjalan": 2026,
+  "daftarTahun": [2026],
+  "ringkasanBulan": {"2026-12": {"masuk": 484, "keluar": 1, "distribusi": 114, "sk": 0}},
+  "galeriBulan": [
+    {"bulan": "2026-01", "nomorBulan": 1, "namaBulan": "Januari",
+     "masuk": 0, "keluar": 0, "distribusi": 0, "sk": 0}
+    // ... selalu 12 entri, Januari-Desember tahun terpilih
+  ],
+  "rekapTahun": {
+    "tahun": 2026, "suratMasuk": 3070, "suratKeluar": 606,
+    "distribusi": 2475, "sk": 57,
+    "total": {"suratMasuk": 3070, "suratKeluar": 606, "distribusi": 2475, "sk": 57},
+    "perBulan": [ /* sama dengan galeriBulan */ ]
+  },
+  "rekapSemuaTahun": [
+    {"tahun": 2026, "suratMasuk": 3070, "suratKeluar": 606, "distribusi": 2475, "sk": 57}
+  ],
   "pengaturan": {"judul": "...", "subjudul": "..."},
-  "statistik": {"suratMasuk": 0, "suratKeluar": 0, "distribusi": 0, "sk": 0},
+  "statistik": {"suratMasuk": 3070, "suratKeluar": 606, "distribusi": 2475, "sk": 57},
+  "statistikTahun": {"tahun": 2026, "suratMasuk": 3070, "suratKeluar": 606, "distribusi": 2475, "sk": 57},
+  "statistikSemua": {"suratMasuk": 3070, "suratKeluar": 606, "distribusi": 2475, "sk": 57},
   "suratMasuk": [ ... ],
   "suratKeluar": [ ... ],
   "distribusi": [ ... ],
@@ -132,16 +153,41 @@ Endpoint adalah URL Web App Apps Script hasil deployment
 }
 ```
 
-Catatan perilaku `publicData`:
+Catatan perilaku `publicData` dan pengarsipan per tahun:
 
-- `suratMasuk`, `suratKeluar`, `distribusi` hanya berisi **bulan yang
-  diminta** (surat masuk menurut `tanggalTerima`, surat keluar menurut
-  `tanggalSurat`, distribusi menurut `tanggal`). `statistik` menghitung total
-  seluruh data, termasuk `sk` yang menghitung seluruh arsip SK.
-- `ringkasanBulan` berisi jumlah masuk/keluar/distribusi **semua bulan
-  berdata** untuk dropdown bulan dan Galeri Surat. Frontend tetap jalan
-  dengan backend lama tanpa field ini (jumlah dilengkapi di latar).
-- `arsipSk` berisi **semua** SK; `pengumuman` hanya yang `aktif`.
+- **Tanpa parameter** (frontend lama): perilaku persis seperti sebelumnya —
+  riwayat/distribusi bulan berjalan, `arsipSk` semua tahun, `statistik`
+  total semua tahun. Tahun berjalan tampil bawaan.
+- **Dengan `bulan` saja** (`"YYYY-MM"`, frontend lama): riwayat bulan itu;
+  `statistik` dan `arsipSk` tetap total/semua tahun seperti sebelumnya.
+- **Dengan `tahun`** (mis. `{tahun: 2026}`, `{tahun: "2026", bulan: 12}`,
+  atau `{tahun: 2026, bulan: "2026-12"}`): mode arsip per tahun.
+  `statistik` = total tahun terpilih, `arsipSk` hanya tahun terpilih,
+  riwayat/distribusi bulan terpilih di tahun itu. Bulan yang tahunnya
+  tidak cocok diselaraskan ke tahun terpilih. Tahun tanpa bulan: bulan
+  berjalan bila tahun berjalan, selain itu bulan terakhir yang ada
+  datanya di tahun itu (Desember bila kosong). Jadi rekap 2026 tetap
+  bisa dibuka setelah masuk 2027, tanpa data 2026 dihapus/dipindah —
+  tahun hanya penyaring bacaan, bukan pemindahan sheet.
+- `daftarTahun` (terbaru dulu, selalu memuat tahun berjalan) dan
+  `rekapSemuaTahun` memberi tahu tahun apa saja yang tersedia beserta
+  totalnya; `rekapTahun`/`galeriBulan` memberi total + rincian 12 bulan
+  tahun terpilih untuk Galeri Surat per tahun. Action `rekapTahun`
+  mengembalikan bagian rekap itu saja (tanpa riwayat).
+- Tanggal acuan pengelompokan: surat masuk `tanggalTerima` (cadangan
+  `tanggalSurat`), surat keluar `tanggalSurat` (cadangan `tanggalKirim`),
+  distribusi `tanggal`, SK `tanggalSk`. Record tanpa tanggal valid tidak
+  masuk rekap tahun mana pun, tetapi tetap terhitung di `statistikSemua`.
+- `ringkasanBulan` berisi jumlah masuk/keluar/distribusi/sk **semua bulan
+  berdata** untuk dropdown bulan dan Galeri Surat.
+- `arsipSk` didedupe saat dibaca (satu baris per SK unik, tautan PDF
+  Drive pusat dipertahankan) agar duplikat lama di sheet tidak
+  menggandakan tampilan/statistik; `pengumuman` hanya yang `aktif` dan
+  tidak disaring tahun.
+- `list` (admin) menerima `tahun`/`bulan` opsional dengan tanggal acuan
+  yang sama, agar dashboard bisa membuka arsip tahun lalu; tanpa
+  parameter semua record dikembalikan seperti sebelumnya. `arsip_sk`
+  tidak didedupe di `list` agar admin melihat baris apa adanya.
 - Surat dengan `sifat: "Rahasia"` dimasking: `perihal` dan
   `pengirim`/`tujuan` menjadi `"Surat rahasia"`, `lampiranUrl` dikosongkan.
 - `sinkronisasi.*` bernilai `null` bila sinkronisasi itu belum pernah jalan.
@@ -305,11 +351,17 @@ atau oleh trigger, **bukan** action publik):
 | Fungsi | Sumber | Tujuan | Dedupe |
 |--------|--------|--------|--------|
 | `sinkronSuratBase44()` | Base44 https://agendasurat2026.base44.app/ | `surat_masuk`, `surat_keluar` | `nomorSurat` + `tanggalSurat` |
-| `sinkronSkBase44()` | Base44 https://arsipsk2026.base44.app/arsip, entitas `SK_Archive` | `arsip_sk` | `nomorSk` |
+| `sinkronSkBase44()` | Base44 https://arsipsk2026.base44.app/arsip, entitas `SK_Archive` | `arsip_sk` | nomor + judul + tanggal SK (tanpa URL PDF) |
 | `sinkronDistribusiSheet()` | Spreadsheet "E DISTRIBUSI SURAT 2026 OK", tab `Distribusi` + `Master Surat` (URL foto digabung per Nomor Surat) | `surat_distribusi`, `distribusi` | master: `nomorSurat`+`tanggalSurat`; distribusi: `nomorSurat`+`tanggal`+`namaPenerima` |
 
 Record yang kuncinya sama diperbarui (upsert), bukan diduplikat; record
-manual yang tidak ada di sumber tidak dihapus. Hasil tiap sinkronisasi
+manual yang tidak ada di sumber tidak dihapus. Khusus SK: kunci dedupe
+tidak memuat URL PDF (tautan Drive pusat vs tautan Base44 untuk SK yang
+sama pernah menggandakan 57 SK menjadi 114), tautan PDF Drive pusat dan
+field lama yang kosong di sumber (mis. kategori) tidak ditimpa, dan
+duplikat lama di sheet dibersihkan otomatis setiap sinkronisasi SK.
+Fungsi `bersihkanDuplikatSk()` juga bisa dijalankan manual dari editor
+untuk membersihkan duplikat tanpa menunggu sinkronisasi. Hasil tiap sinkronisasi
 dicatat di sheet **Sinkronisasi** dan tampil di halaman publik sebagai
 status sinkron terakhir. Kegagalan (mis. sumber tidak terjangkau) dicatat
 sebagai keterangan `Gagal: ...` dan tidak menghentikan sinkronisasi lain.
@@ -432,3 +484,22 @@ perbedaan yang perlu diketahui:
   Spreadsheet pusat tiap 1 menit — batas minimum trigger Apps Script.
   Peringatan kuota: putaran 1 menit memakai kuota runtime jauh lebih cepat;
   bila kuota habis, jalankan `buatTriggerHarian()` untuk kembali harian.
+
+## Pengarsipan per tahun & memperbarui backend (Des 2026)
+
+- Backend mendukung arsip per tahun: `publicData`/`rekapTahun` menerima
+  parameter `tahun` (dan `bulan`), `list` admin juga. Tanpa parameter,
+  perilaku lama dipertahankan (tahun berjalan tampil bawaan, statistik
+  total semua tahun), jadi frontend lama tetap jalan. Rincian kontrak
+  ada di bagian "Kontrak API" di atas.
+- Data tahun lama tidak dihapus/dipindah; 2026 direkap lewat
+  `daftarTahun`/`rekapSemuaTahun`/`rekapTahun` dan tetap bisa dibuka
+  dari landing maupun dashboard setelah tahun berganti.
+- Langkah memperbarui backend secara manual: tempel ulang seluruh isi
+  `apps-script/Code.gs` ke proyek Apps Script yang sama (Script
+  Properties tidak berubah), lalu **Deploy → Manage deployments →
+  Edit → Version: New version → Deploy** agar URL yang sama memakai
+  kode baru. Trigger yang sudah ada tidak perlu dibuat ulang. Bila
+  arsip SK masih duplikat, jalankan `bersihkanDuplikatSk()` sekali dari
+  editor (atau tunggu sinkronisasi SK berikutnya). Uji cepat:
+  `<API_URL>?action=rekapTahun&tahun=2026` harus menampilkan rekap 2026.

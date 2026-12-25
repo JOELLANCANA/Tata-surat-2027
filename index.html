@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261225f">
+<link rel="stylesheet" href="assets/style.css?v=20261225g">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -25,7 +25,7 @@
         <span class="brand-text"><strong id="brandInstansi">UIN Ar-Raniry Banda Aceh</strong><small id="brandJudul">Sub Bagian Umum dan Rumah Tangga</small></span>
       </a>
       <nav class="top-nav" id="topNav" aria-label="Navigasi utama">
-        <a href="#top">Home</a><a href="#layanan">Layanan</a><a href="#galeri">Galeri Surat</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a>
+        <a href="#top">Home</a><a href="#layanan">Layanan</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a>
       </nav>
       <button class="btn btn-primary btn-sm btn-login-top" id="btnLoginTop" type="button">Login Admin</button>
       <button class="hamburger" id="btnHamburger" type="button" aria-label="Buka menu" aria-expanded="false">☰</button>
@@ -38,6 +38,14 @@
           <h1 id="heroJudul">Manajemen Tata Persuratan dan Agenda Kegiatan</h1>
           <p class="hero-sub" id="heroSubjudul">Pencatatan surat masuk dan surat keluar, distribusi, arsip per bulan, serta pengumuman resmi — tertata rapi dalam satu layanan yang bersih dan mudah ditelusuri.</p>
           <div class="hero-cta"><a class="btn btn-primary" href="#layanan">Lihat Layanan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
+          <div class="tahun-bar">
+            <label class="tahun-pilih">Tahun arsip
+              <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
+            </label>
+            <span class="badge beige" data-tahun-status></span>
+            <span class="muted small">Yang tampil otomatis adalah tahun berjalan; arsip tahun sebelumnya tetap dapat dibuka penuh lewat pemilih ini.</span>
+          </div>
+          <p class="muted small statistik-tahun-info" id="statistikTahunInfo"></p>
           <div class="stats" id="heroStats" aria-live="polite"></div>
           <p class="muted small" id="bulanIniInfo"></p>
           <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
@@ -59,14 +67,28 @@
       </section>
 
       <section id="galeri" class="card section band band-white">
-        <div class="section-head"><h2 class="section-title">Galeri Surat per Bulan</h2><button class="view-all" type="button" id="galeriToggleTop">Lihat semua</button></div>
+        <div class="section-head"><h2 class="section-title">Galeri Surat per Bulan <span class="tahun-label"></span></h2><button class="view-all" type="button" id="galeriToggleTop">Lihat semua</button></div>
         <div class="galeri-grid" id="galeriGrid"></div>
       </section>
 
-
-      <section id="riwayat" class="card section band band-cream">
+      <section id="rekap-tahunan" class="card section band band-cream">
         <div class="section-head">
-          <h2 class="section-title">Riwayat Surat Masuk &amp; Keluar per Bulan</h2>
+          <h2 class="section-title">Rekap Tahunan <span class="tahun-label"></span></h2>
+          <div class="controls">
+            <label>Tahun rekap
+              <select data-tahun-select aria-label="Pilih tahun rekap"></select>
+            </label>
+            <button class="btn btn-outline btn-sm" type="button" id="btnCetakRekap">Cetak Rekap</button>
+            <button class="btn btn-primary btn-sm" type="button" id="btnUnduhRekap">Unduh CSV</button>
+          </div>
+        </div>
+        <p class="muted small">Ringkasan arsip satu tahun penuh: total surat masuk, surat keluar, distribusi, dan Surat Keputusan beserta rincian 12 bulannya. Ganti tahun untuk membuka rekap arsip tahun sebelumnya; data tidak dihapus atau dipindah, hanya disaring menurut tanggalnya.</p>
+        <div id="rekapTahunanIsi" aria-live="polite"><p class="muted">Memuat rekap…</p></div>
+      </section>
+
+      <section id="riwayat" class="card section band band-white">
+        <div class="section-head">
+          <h2 class="section-title">Riwayat Surat Masuk &amp; Keluar per Bulan <span class="tahun-label"></span></h2>
           <div class="controls">
             <label><span class="sr-only">Bulan riwayat surat</span><select id="riwayatBulan" aria-label="Bulan riwayat surat"></select></label>
             <label class="grow"><span class="sr-only">Cari riwayat surat</span><input type="search" id="riwayatCari" placeholder="Cari nomor, perihal, pengirim, atau tujuan…"></label>
@@ -80,18 +102,18 @@
         <p class="muted small">Surat bersifat Rahasia ditampilkan sebagai “Surat rahasia” tanpa rincian.</p>
       </section>
 
-      <section id="distribusi-publik" class="card section band band-white">
+      <section id="distribusi-publik" class="card section band band-cream">
         <div class="section-head">
-          <h2 class="section-title">Riwayat Distribusi Surat per Bulan</h2>
+          <h2 class="section-title">Riwayat Distribusi Surat per Bulan <span class="tahun-label"></span></h2>
           <div class="controls"><label><span class="sr-only">Bulan distribusi surat</span><select id="distribusiBulan" aria-label="Bulan distribusi surat"></select></label>
           <label class="grow"><span class="sr-only">Cari distribusi surat</span><input type="search" id="distribusiCari" placeholder="Cari judul surat, nomor, atau penerima…"></label></div>
         </div>
         <div id="distribusiPublikList" class="table-wrap"><p class="muted">Memuat…</p></div>
       </section>
 
-      <section id="arsip-sk" class="card section band band-cream">
+      <section id="arsip-sk" class="card section band band-white">
         <div class="section-head">
-          <h2 class="section-title">Arsip SK (Surat Keputusan)</h2>
+          <h2 class="section-title">Arsip SK (Surat Keputusan) <span class="tahun-label"></span></h2>
 <div class="controls">
             <label class="grow"><span class="sr-only">Cari arsip SK</span><input type="search" id="skCari" placeholder="Cari nomor SK, judul, atau penandatangan…"></label>
             <label><span class="sr-only">Bulan arsip SK</span><select id="skBulan" aria-label="Bulan arsip SK"><option value="">Semua bulan</option></select></label>
@@ -105,11 +127,11 @@
         <div id="skList" class="table-wrap sk-wrap"><p class="muted">Memuat…</p></div>
       </section>
 
-      <section id="pengumuman" class="card section band band-white">
+      <section id="pengumuman" class="card section band band-cream">
         <h2 class="section-title">Pengumuman &amp; Kabar Terbaru</h2>
         <div id="pengumumanList" class="stack"><p class="muted">Memuat…</p></div>
       </section>
-<section id="agenda" class="card section band band-cream">
+<section id="agenda" class="card section band band-white">
         <div class="section-head">
           <h2 class="section-title">Kalender Agenda</h2>
           <div class="controls">
@@ -136,7 +158,7 @@
         </div><p class="muted small">Sumber: Agenda, Aula &amp; Pinjam Kendaraan — UIN Ar-Raniry Banda Aceh. Pemesanan aula dan kendaraan dilakukan di situs tersebut.</p></div>
       </section>
 
-      <section id="informasi" class="section-plain band band-white">
+      <section id="informasi" class="section-plain band band-cream">
         <div class="info-grid">
           <div><h2 class="section-title">Informasi Layanan</h2>
           <p class="muted">Bagian tata persuratan melayani pencatatan surat masuk, penerbitan nomor surat keluar, distribusi, serta penelusuran arsip. Setiap surat yang tercatat dapat ditelusuri melalui nomor agenda dan galeri arsip per bulan.</p>
@@ -149,7 +171,7 @@
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="brand"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="" class="footer-logo"><span class="brand-text"><strong>UIN Ar-Raniry Banda Aceh</strong><small>Sub Bagian Umum dan Rumah Tangga</small></span></div>
-        <nav class="footer-nav"><a href="#top">Home</a><a href="#layanan">Layanan Persuratan</a><a href="#galeri">Galeri Surat</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a><button class="footer-login" type="button" data-login-info>Login Admin</button></nav>
+        <nav class="footer-nav"><a href="#top">Home</a><a href="#layanan">Layanan Persuratan</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a><button class="footer-login" type="button" data-login-info>Login Admin</button></nav>
       </div>
     </footer>
   </div>
@@ -193,6 +215,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261225f"></script>
+<script src="assets/app.js?v=20261225g"></script>
 </body>
 </html>

@@ -166,8 +166,15 @@ function doGet(e) {
     }
     if (action === 'publicData') {
       // Tambahan kemudahan debug; frontend resmi memakai POST.
-      var bulan = e.parameter.bulan || '';
-      return jsonOutput_({ ok: true, data: publicData_({ bulan: bulan }) });
+      return jsonOutput_({ ok: true, data: publicData_({
+        bulan: e.parameter.bulan || '',
+        tahun: e.parameter.tahun || ''
+      }) });
+    }
+    if (action === 'rekapTahun') {
+      return jsonOutput_({ ok: true, data: rekapTahun_({
+        tahun: e.parameter.tahun || ''
+      }) });
     }
     return jsonOutput_({ ok: false, error: 'Action GET tidak dikenal: ' + action });
   } catch (err) {
@@ -190,6 +197,8 @@ function doPost(e) {
         return jsonOutput_({ ok: true, data: pingData_() });
       case 'publicData':
         return jsonOutput_({ ok: true, data: publicData_(payload) });
+      case 'rekapTahun':
+        return jsonOutput_({ ok: true, data: rekapTahun_(payload) });
       case 'login':
         return jsonOutput_({ ok: true, data: login_(payload) });
       case 'list':
@@ -412,11 +421,16 @@ function recordToRow_(headers, fields, record, existingRow) {
  * keyFn(record) -> kunci dedupe. Record lama yang kuncinya sama
  * diperbarui (id & createdAt dipertahankan), sisanya ditambahkan
  * dalam satu batch. Mengembalikan {baru, diperbarui}.
+ * mergeFn(existing, incoming) opsional: gabungkan record masuk dengan
+ * record lama sebelum ditulis (mis. mempertahankan tautan PDF Drive
+ * pusat dan field yang kosong di sumber, lihat mergeSk_).
+ * Header skema yang belum ada di sheet ditambahkan dulu (tanpa
+ * menghapus data/kolom lama) agar field baru tidak hilang diam-diam.
  */
-function upsertMany_(name, records, keyFn) {
+function upsertMany_(name, records, keyFn, mergeFn) {
   var def = COLLECTIONS[name];
   var ss = getSpreadsheet_();
-  var sheet = ss.getSheetByName(def.sheet) || ensureSheet_(ss, def.sheet, def.fields);
+  var sheet = ensureSheet_(ss, def.sheet, def.fields);
   var headers = sheetHeaders_(sheet);
   var values = sheet.getDataRange().getValues();
 
@@ -429,7 +443,12 @@ function upsertMany_(name, records, keyFn) {
     });
     if (!existing.id && !keyFn(existing)) continue;
     var k = keyFn(existing);
-    if (k) rowByKey[k] = { rowNumber: r + 1, record: existing, raw: values[r] };
+    // Bila sheet terlanjur punya duplikat berkunci sama, perbarui baris
+    // pertama (yang tertua); sisanya dibersihkan fungsi pembersih
+    // khusus collection itu (mis. bersihkanDuplikatSk_ untuk SK).
+    if (k && !rowByKey[k]) {
+      rowByKey[k] = { rowNumber: r + 1, record: existing, raw: values[r] };
+    }
   }
 
   var now = new Date().toISOString();
@@ -447,6 +466,7 @@ function upsertMany_(name, records, keyFn) {
 
     var found = rowByKey[key];
     if (found) {
+      if (mergeFn) record = mergeFn(found.record, record);
       record.id = found.record.id || Utilities.getUuid();
       if (def.fields.indexOf('createdAt') !== -1) {
         record.createdAt = found.record.createdAt || now;
@@ -560,11 +580,30 @@ function validCollection_(payload) {
   return collection;
 }
 
-/** list: semua peran login boleh membaca semua collection. */
+/**
+ * list: semua peran login boleh membaca semua collection.
+ * payload opsional {tahun, bulan} untuk arsip per tahun di dashboard:
+ * tanpa parameter = semua record (perilaku lama). bulan boleh
+ * "YYYY-MM" atau angka 1-12 bila tahun diisi. Penyaringan memakai
+ * tanggal acuan collection (lihat tanggalAcuan_); collection tanpa
+ * tanggal (penerima, pengaturan) selalu dikembalikan utuh.
+ * Catatan: arsip_sk TIDAK didedupe di sini agar admin melihat baris
+ * apa adanya di spreadsheet.
+ */
 function list_(token, payload) {
   requireAuth_(token);
   var collection = validCollection_(payload);
-  return readCollection_(collection);
+  var rows = readCollection_(collection);
+  var tahun = parseTahun_(payload.tahun);
+  var bulan = parseBulanParam_(payload.bulan, tahun);
+  if (!tahun && !bulan) return rows;
+  if (collection === 'penerima' || collection === 'pengaturan') return rows;
+  return rows.filter(function (r) {
+    var ym = monthOf_(tanggalAcuan_(collection, r));
+    if (!ym) return false;
+    if (bulan) return ym === bulan;
+    return parseInt(ym.substring(0, 4), 10) === tahun;
+  });
 }
 
 /**
@@ -587,8 +626,7 @@ function save_(token, payload) {
   lock.waitLock(30000);
   try {
     var ss = getSpreadsheet_();
-    var sheet = ss.getSheetByName(def.sheet) ||
-      ensureSheet_(ss, def.sheet, def.fields);
+    var sheet = ensureSheet_(ss, def.sheet, def.fields);
     var headers = sheetHeaders_(sheet);
     var values = sheet.getDataRange().getValues();
     var idCol = headers.indexOf('id');
@@ -727,42 +765,255 @@ function sanitizeFolderName_(name) {
 }
 
 /* ======================================================================
- * DATA PUBLIK (tanpa login)
- * payload {bulan:"YYYY-MM"} — riwayat hanya bulan yang diminta,
- * arsip SK semua, pengumuman hanya yang aktif.
+ * DATA PUBLIK (tanpa login) + PENGARSIPAN PER TAHUN
+ *
+ * payload publicData {tahun, bulan} — keduanya opsional:
+ *   - Tanpa tahun & bulan (frontend lama): perilaku persis seperti
+ *     sebelumnya. Riwayat/distribusi bulan berjalan, arsipSk semua
+ *     tahun, statistik total semua tahun.
+ *   - Dengan bulan "YYYY-MM" saja (frontend lama): riwayat bulan itu,
+ *     statistik & arsipSk tetap total semua tahun seperti sebelumnya.
+ *   - Dengan tahun (mis. {tahun: 2026} atau {tahun: "2026", bulan: 12}
+ *     atau {tahun: 2026, bulan: "2026-12"}): mode arsip per tahun.
+ *     statistik = total tahun terpilih, arsipSk hanya tahun terpilih,
+ *     riwayat/distribusi bulan terpilih di tahun itu. Bulan yang
+ *     tahunnya tidak cocok diselaraskan ke tahun terpilih. Tahun tanpa
+ *     bulan: bulan berjalan bila tahun berjalan, selain itu bulan
+ *     terakhir yang ada datanya di tahun itu (Desember bila kosong).
+ * Tahun berjalan selalu tampil bawaan; tahun lalu (mis. rekap 2026
+ * saat sudah 2027) tetap bisa diminta lewat parameter tahun, dan
+ * daftarTahun/rekapSemuaTahun memberi tahu tahun apa saja yang ada.
+ * Data lama tidak pernah dihapus/dipindah oleh pengarsipan ini —
+ * tahun hanya penyaring bacaan, bukan pemindahan sheet.
+ *
+ * Tanggal acuan pengelompokan tahun/bulan (konsisten di semua tempat):
+ *   surat masuk tanggalTerima (cadangan tanggalSurat),
+ *   surat keluar tanggalSurat (cadangan tanggalKirim),
+ *   distribusi tanggal, SK tanggalSk.
+ * Record tanpa tanggal valid tidak masuk rekap tahun mana pun, tetapi
+ * tetap terhitung di statistikSemua.
+ *
  * Surat bersifat Rahasia dimasking: perihal & pengirim/tujuan menjadi
- * "Surat rahasia" dan lampiran disembunyikan.
+ * "Surat rahasia" dan lampiran disembunyikan. Arsip SK didedupe saat
+ * dibaca (kunciSk_) agar duplikat lama di sheet tidak menggandakan
+ * tampilan/statistik; baris dengan PDF Drive pusat yang dipertahankan.
  * ====================================================================== */
 
-function publicDataFresh_(payload) {
-  var bulan = String((payload && payload.bulan) || '').trim();
-  if (!/^\d{4}-\d{2}$/.test(bulan)) {
-    bulan = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+var NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/** Tahun valid 2000-2100 dari angka/teks, selain itu 0 (= tidak diminta). */
+function parseTahun_(value) {
+  var n = parseInt(String(value === null || value === undefined ? '' : value).trim(), 10);
+  return (n >= 2000 && n <= 2100) ? n : 0;
+}
+
+/**
+ * Normalisasi parameter bulan menjadi "YYYY-MM" atau ''.
+ * Menerima "YYYY-MM" dan angka/teks 1-12 (perlu tahun untuk yang ini).
+ */
+function parseBulanParam_(value, tahun) {
+  var s = String(value === null || value === undefined ? '' : value).trim();
+  var ym = s.match(/^(\d{4})-(\d{1,2})$/);
+  if (ym) {
+    var m = parseInt(ym[2], 10);
+    if (m >= 1 && m <= 12) return ym[1] + '-' + pad2_(m);
+    return '';
   }
+  if (/^\d{1,2}$/.test(s) && tahun) {
+    var mm = parseInt(s, 10);
+    if (mm >= 1 && mm <= 12) return tahun + '-' + pad2_(mm);
+  }
+  return '';
+}
+
+function bulanBerjalan_() {
+  return Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
+}
+
+/** Tanggal acuan satu record untuk pengelompokan bulan/tahun. */
+function tanggalAcuan_(collection, record) {
+  switch (collection) {
+    case 'surat_masuk': return record.tanggalTerima || record.tanggalSurat || '';
+    case 'surat_keluar': return record.tanggalSurat || record.tanggalKirim || '';
+    case 'surat_distribusi': return record.tanggalSurat || '';
+    case 'distribusi': return record.tanggal || '';
+    case 'arsip_sk': return record.tanggalSk || '';
+    case 'pengumuman': return record.tanggal || '';
+    default: return '';
+  }
+}
+
+function publicDataFresh_(payload) {
+  payload = payload || {};
+  var tahunDiminta = parseTahun_(payload.tahun);
+  var bulanDiminta = parseBulanParam_(payload.bulan, tahunDiminta);
+  var bulanDistribusiDiminta = parseBulanParam_(payload.bulanDistribusi, tahunDiminta);
+  var bulanIni = bulanBerjalan_();
+  var tahunBerjalan = parseInt(bulanIni.substring(0, 4), 10);
+  var tahun = tahunDiminta ||
+    (bulanDiminta ? parseInt(bulanDiminta.substring(0, 4), 10) : tahunBerjalan);
 
   var semuaSuratMasuk = readCollection_('surat_masuk');
+  var semuaSuratKeluar = readCollection_('surat_keluar');
+  var semuaDistribusi = readCollection_('distribusi');
+  // SK unik saja: duplikat lama di sheet tidak menggandakan publik.
+  var semuaSk = dedupeSk_(readCollection_('arsip_sk'));
+
+  /* ---- Rekap per bulan & per tahun dari seluruh data ---- */
+  var ringkasanBulan = {}; // "YYYY-MM" -> {masuk, keluar, distribusi, sk}
+  var perTahun = {};       // 2026 -> {suratMasuk, suratKeluar, distribusi, sk}
+  function catat_(ym, kunciBulan, kunciTahun) {
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    if (!ringkasanBulan[ym]) {
+      ringkasanBulan[ym] = { masuk: 0, keluar: 0, distribusi: 0, sk: 0 };
+    }
+    ringkasanBulan[ym][kunciBulan]++;
+    var th = parseInt(ym.substring(0, 4), 10);
+    if (!perTahun[th]) {
+      perTahun[th] = { suratMasuk: 0, suratKeluar: 0, distribusi: 0, sk: 0 };
+    }
+    perTahun[th][kunciTahun]++;
+  }
+  semuaSuratMasuk.forEach(function (r) {
+    catat_(monthOf_(tanggalAcuan_('surat_masuk', r)), 'masuk', 'suratMasuk');
+  });
+  semuaSuratKeluar.forEach(function (r) {
+    catat_(monthOf_(tanggalAcuan_('surat_keluar', r)), 'keluar', 'suratKeluar');
+  });
+  semuaDistribusi.forEach(function (r) {
+    catat_(monthOf_(tanggalAcuan_('distribusi', r)), 'distribusi', 'distribusi');
+  });
+  semuaSk.forEach(function (r) {
+    catat_(monthOf_(tanggalAcuan_('arsip_sk', r)), 'sk', 'sk');
+  });
+  if (!perTahun[tahunBerjalan]) {
+    perTahun[tahunBerjalan] = { suratMasuk: 0, suratKeluar: 0, distribusi: 0, sk: 0 };
+  }
+  if (!perTahun[tahun]) {
+    perTahun[tahun] = { suratMasuk: 0, suratKeluar: 0, distribusi: 0, sk: 0 };
+  }
+
+  var daftarTahun = Object.keys(perTahun)
+    .map(function (th) { return parseInt(th, 10); })
+    .sort(function (a, b) { return b - a; });
+  var rekapSemuaTahun = daftarTahun.map(function (th) {
+    var t = perTahun[th];
+    return {
+      tahun: th,
+      suratMasuk: t.suratMasuk,
+      suratKeluar: t.suratKeluar,
+      distribusi: t.distribusi,
+      sk: t.sk
+    };
+  });
+
+  /* ---- Bulan terpilih ---- */
+  var bulan = bulanDiminta;
+  if (bulan && tahunDiminta &&
+      parseInt(bulan.substring(0, 4), 10) !== tahun) {
+    bulan = tahun + '-' + bulan.substring(5, 7);
+  }
+  if (!bulan) {
+    if (tahun === tahunBerjalan) {
+      bulan = bulanIni;
+    } else {
+      // Tahun arsip: tampilkan bulan terakhir yang ada datanya.
+      var bulanBerdata = Object.keys(ringkasanBulan)
+        .filter(function (ym) {
+          return parseInt(ym.substring(0, 4), 10) === tahun;
+        })
+        .sort();
+      bulan = bulanBerdata.length > 0
+        ? bulanBerdata[bulanBerdata.length - 1]
+        : tahun + '-12';
+    }
+  }
+
+  /* ---- Galeri 12 bulan + rekap tahun terpilih ---- */
+  var galeriBulan = [];
+  for (var i = 1; i <= 12; i++) {
+    var ymGaleri = tahun + '-' + pad2_(i);
+    var g = ringkasanBulan[ymGaleri] ||
+      { masuk: 0, keluar: 0, distribusi: 0, sk: 0 };
+    galeriBulan.push({
+      bulan: ymGaleri,
+      nomorBulan: i,
+      namaBulan: NAMA_BULAN[i - 1],
+      masuk: g.masuk,
+      keluar: g.keluar,
+      distribusi: g.distribusi,
+      sk: g.sk
+    });
+  }
+  var totalTahun = perTahun[tahun];
+  var rekapTahun = {
+    tahun: tahun,
+    suratMasuk: totalTahun.suratMasuk,
+    suratKeluar: totalTahun.suratKeluar,
+    distribusi: totalTahun.distribusi,
+    sk: totalTahun.sk,
+    total: {
+      suratMasuk: totalTahun.suratMasuk,
+      suratKeluar: totalTahun.suratKeluar,
+      distribusi: totalTahun.distribusi,
+      sk: totalTahun.sk
+    },
+    perBulan: galeriBulan
+  };
+
+  /* ---- Statistik: mode per tahun vs perilaku lama ---- */
+  var statistikSemua = {
+    suratMasuk: semuaSuratMasuk.length,
+    suratKeluar: semuaSuratKeluar.length,
+    distribusi: semuaDistribusi.length,
+    sk: semuaSk.length
+  };
+  var statistikTahun = {
+    tahun: tahun,
+    suratMasuk: totalTahun.suratMasuk,
+    suratKeluar: totalTahun.suratKeluar,
+    distribusi: totalTahun.distribusi,
+    sk: totalTahun.sk
+  };
+  // Tanpa parameter tahun, statistik tetap total semua tahun persis
+  // seperti frontend lama mengharapkannya.
+  var statistik = tahunDiminta
+    ? {
+        suratMasuk: statistikTahun.suratMasuk,
+        suratKeluar: statistikTahun.suratKeluar,
+        distribusi: statistikTahun.distribusi,
+        sk: statistikTahun.sk
+      }
+    : statistikSemua;
+
+  /* ---- Riwayat bulan terpilih & arsip SK ---- */
   var suratMasuk = semuaSuratMasuk
     .filter(function (r) {
-      return monthOf_(r.tanggalTerima || r.tanggalSurat) === bulan;
+      return monthOf_(tanggalAcuan_('surat_masuk', r)) === bulan;
     })
     .map(maskRahasia_)
     .sort(byDateDesc_('tanggalTerima', 'tanggalSurat'));
 
-  var semuaSuratKeluar = readCollection_('surat_keluar');
   var suratKeluar = semuaSuratKeluar
     .filter(function (r) {
-      return monthOf_(r.tanggalSurat || r.tanggalKirim) === bulan;
+      return monthOf_(tanggalAcuan_('surat_keluar', r)) === bulan;
     })
     .map(maskRahasia_)
     .sort(byDateDesc_('tanggalSurat', 'tanggalKirim'));
 
-  var semuaDistribusi = readCollection_('distribusi');
+  var bulanDistribusi = (bulanDistribusiDiminta &&
+      parseInt(bulanDistribusiDiminta.substring(0, 4), 10) === tahun)
+    ? bulanDistribusiDiminta : bulan;
   var distribusi = semuaDistribusi
-    .filter(function (r) { return monthOf_(r.tanggal) === bulan; })
+    .filter(function (r) {
+      return monthOf_(tanggalAcuan_('distribusi', r)) === bulanDistribusi;
+    })
     .sort(byDateDesc_('tanggal'));
 
-  var arsipSk = readCollection_('arsip_sk')
-    .sort(byDateDesc_('tanggalSk'));
+  // Semua tahun: frontend menyaring per tahun terpilih dan menyediakan
+  // pilihan "Semua tahun"; jumlah SK kecil sehingga tetap ringan.
+  var arsipSk = semuaSk.slice().sort(byDateDesc_('tanggalSk'));
 
   var pengumuman = readCollection_('pengumuman')
     .filter(function (r) { return r.aktif === true; })
@@ -776,26 +1027,28 @@ function publicDataFresh_(payload) {
       }
     : { judul: DEFAULT_PENGATURAN.judul, subjudul: DEFAULT_PENGATURAN.subjudul };
 
-  var ringkasanBulan = {};
-  function catatBulan_(ym, kunci) {
-    if (!/^\d{4}-\d{2}$/.test(ym)) return;
-    if (!ringkasanBulan[ym]) ringkasanBulan[ym] = { masuk: 0, keluar: 0, distribusi: 0 };
-    ringkasanBulan[ym][kunci]++;
-  }
-  semuaSuratMasuk.forEach(function (r) { catatBulan_(monthOf_(r.tanggalTerima || r.tanggalSurat), 'masuk'); });
-  semuaSuratKeluar.forEach(function (r) { catatBulan_(monthOf_(r.tanggalSurat || r.tanggalKirim), 'keluar'); });
-  semuaDistribusi.forEach(function (r) { catatBulan_(monthOf_(r.tanggal), 'distribusi'); });
-
   return {
     bulan: bulan,
+    tahun: tahun,
+    tahunBerjalan: tahunBerjalan,
+    daftarTahun: daftarTahun,
     ringkasanBulan: ringkasanBulan,
-    pengaturan: pengaturan,
-    statistik: {
-      suratMasuk: semuaSuratMasuk.length,
-      suratKeluar: semuaSuratKeluar.length,
-      distribusi: semuaDistribusi.length,
-      sk: arsipSk.length
+    galeriBulan: galeriBulan,
+    rekapTahun: rekapTahun,
+    rekapTahunan: {
+      tahun: tahun,
+      totalMasuk: totalTahun.suratMasuk,
+      totalKeluar: totalTahun.suratKeluar,
+      totalDistribusi: totalTahun.distribusi,
+      totalSk: totalTahun.sk,
+      perBulan: galeriBulan
     },
+    rekapSemuaTahun: rekapSemuaTahun,
+    pengaturan: pengaturan,
+    statistik: statistik,
+    statistikTahun: statistikTahun,
+    statistikSemua: statistikSemua,
+    statistikTotal: statistikSemua,
     suratMasuk: suratMasuk,
     suratKeluar: suratKeluar,
     distribusi: distribusi,
@@ -805,11 +1058,38 @@ function publicDataFresh_(payload) {
   };
 }
 
+/**
+ * Rekap tahunan ringan (tanpa riwayat): total + rincian 12 bulan
+ * tahun terpilih, daftar tahun, dan rekap semua tahun. payload
+ * {tahun} opsional; kosong = tahun berjalan. Memakai cache
+ * publicData yang sama.
+ */
+function rekapTahun_(payload) {
+  var tahun = parseTahun_(payload && payload.tahun) ||
+    parseInt(bulanBerjalan_().substring(0, 4), 10);
+  var data = publicData_({ tahun: tahun });
+  return {
+    tahun: data.tahun,
+    tahunBerjalan: data.tahunBerjalan,
+    daftarTahun: data.daftarTahun,
+    statistik: data.statistik,
+    statistikSemua: data.statistikSemua,
+    statistikTotal: data.statistikTotal,
+    galeriBulan: data.galeriBulan,
+    rekapTahun: data.rekapTahun,
+    rekapTahunan: data.rekapTahunan,
+    rekapSemuaTahun: data.rekapSemuaTahun,
+    sinkronisasi: data.sinkronisasi
+  };
+}
+
 /* Cache data publik di CacheService (dipecah <90 KB per entri) agar
    landing page tidak membaca seluruh spreadsheet pada setiap kunjungan.
    TTL 120 detik; save/delete menaikkan versi cache sehingga data baru
-   langsung tampil. Frontend lama tetap kompatibel (bentuk data sama,
-   hanya field internal id/createdAt/updatedAt yang tidak dikirim). */
+   langsung tampil. Kunci cache memuat tahun+bulan yang diminta agar
+   arsip tahun lalu tidak tertukar dengan tahun berjalan. Frontend lama
+   tetap kompatibel (bentuk data lama dipertahankan, field per tahun
+   hanya tambahan; field internal id/createdAt/updatedAt tidak dikirim). */
 function publicCacheVersion_() {
   try { return CacheService.getScriptCache().get('publikVer') || '0'; }
   catch (e) { return '0'; }
@@ -825,13 +1105,14 @@ function pickFields_(rows, fields) {
   });
 }
 function publicData_(payload) {
-  var bulan = String((payload && payload.bulan) || '').trim();
-  if (!/^\d{4}-\d{2}$/.test(bulan)) {
-    bulan = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM');
-  }
+  payload = payload || {};
+  var tahunDiminta = parseTahun_(payload.tahun);
+  var bulanDiminta = parseBulanParam_(payload.bulan, tahunDiminta);
+  var bulanDistribusiDiminta = parseBulanParam_(payload.bulanDistribusi, tahunDiminta);
   var cache = null;
   try { cache = CacheService.getScriptCache(); } catch (e) {}
-  var kunci = 'publik_' + publicCacheVersion_() + '_' + bulan;
+  var kunci = 'publik_' + publicCacheVersion_() + '_' +
+    (tahunDiminta || 'semua') + '_' + (bulanDiminta || 'bawaan');
   if (cache) {
     try {
       var meta = cache.get(kunci + '_meta');
@@ -846,7 +1127,7 @@ function publicData_(payload) {
       }
     } catch (e) { /* cache gagal: lanjut baca spreadsheet */ }
   }
-  var data = publicDataFresh_({ bulan: bulan });
+  var data = publicDataFresh_({ tahun: tahunDiminta, bulan: bulanDiminta });
   data.suratMasuk = pickFields_(data.suratMasuk,
     ['nomorSurat', 'tanggalSurat', 'tanggalTerima', 'pengirim', 'perihal', 'ditujukan', 'status', 'sifat', 'lampiranUrl']);
   data.suratKeluar = pickFields_(data.suratKeluar,
@@ -1209,9 +1490,204 @@ function sinkronSuratBase44() {
   }
 }
 
+/* ---- Kunci dedupe SK yang stabil ----
+ * Penyebab duplikasi 114 = 57 x 2 (Des 2026): kunci lama memuat
+ * pdfUrl mentah. Baris awal memakai tautan PDF Drive pusat, hasil
+ * sinkronisasi Base44 membawa tautan PDF Base44 untuk SK yang sama,
+ * sehingga kunci berbeda dan 57 SK dimasukkan lagi sebagai baris baru.
+ * Kunci sekarang TIDAK memuat URL PDF: nomor ternormalisasi + judul
+ * ternormalisasi + tanggal SK. Nomor saja tidak cukup (nomor SK bisa
+ * berulang untuk SK berbeda), judul membedakannya, tanggal menjaga
+ * SK tahunan bernomor+berjudul sama tetap terpisah. URL PDF hanya
+ * dipakai memilih baris terbaik saat menggabung duplikat: tautan
+ * Drive pusat dipertahankan, tautan sumber tidak menimpanya.
+ */
+function normalizeTeks_(value) {
+  return String(value || '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeNomorSk_(value) {
+  // "SK NO.378", "No. 378" dan "378" dianggap nomor yang sama.
+  var s = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  s = s.replace(/^sknomor(?=\d)/, '').replace(/^skno(?=\d)/, '')
+    .replace(/^nomor(?=\d)/, '').replace(/^no(?=\d)/, '');
+  return s;
+}
+
+function kunciSk_(record) {
+  var nomor = normalizeNomorSk_(record.nomorSk);
+  var judul = normalizeTeks_(record.judul);
+  var tanggal = normalizeDate_(record.tanggalSk || '');
+  if (!nomor && !judul) return '';
+  if (judul) return nomor + '|' + judul + '|' + tanggal;
+  return nomor + '|' + tanggal;
+}
+
+function isDriveUrl_(url) {
+  return /^https?:\/\/drive\.google\.com\//i.test(String(url || '').trim());
+}
+
+/** Skor kelengkapan baris SK untuk memilih baris yang dipertahankan. */
+function skorSk_(record) {
+  var skor = 0;
+  if (isDriveUrl_(record.pdfUrl)) skor += 8;
+  else if (String(record.pdfUrl || '').trim()) skor += 4;
+  if (String(record.kategori || '').trim()) skor += 2;
+  if (String(record.penandatangan || '').trim()) skor += 1;
+  if (String(record.ukuranBerkas || '').trim()) skor += 1;
+  return skor;
+}
+
+/**
+ * Gabung duplikat SK: mulai dari baris terbaik (skorSk_ tertinggi,
+ * seri -> createdAt tertua), field kosong dilengkapi dari baris lain,
+ * pdfUrl Drive pusat tidak pernah diganti tautan non-Drive.
+ */
+function gabungSk_(records) {
+  var urut = records.slice().sort(function (a, b) {
+    var selisih = skorSk_(b) - skorSk_(a);
+    if (selisih !== 0) return selisih;
+    return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+  });
+  var hasil = {};
+  COLLECTIONS.arsip_sk.fields.forEach(function (f) { hasil[f] = urut[0][f]; });
+  urut.slice(1).forEach(function (r) {
+    COLLECTIONS.arsip_sk.fields.forEach(function (f) {
+      if (f === 'id' || f === 'createdAt' || f === 'updatedAt') return;
+      if (!String(hasil[f] || '').trim() && String(r[f] || '').trim()) {
+        hasil[f] = r[f];
+      }
+    });
+    if (!isDriveUrl_(hasil.pdfUrl) && isDriveUrl_(r.pdfUrl)) {
+      hasil.pdfUrl = r.pdfUrl;
+    }
+  });
+  return hasil;
+}
+
+/** Dedupe daftar SK di memori (untuk tampilan publik/statistik). */
+function dedupeSk_(records) {
+  var grup = {};
+  var urutan = [];
+  records.forEach(function (r, i) {
+    var kunci = kunciSk_(r) || ('__tanpa_kunci_' + i);
+    if (!grup[kunci]) { grup[kunci] = []; urutan.push(kunci); }
+    grup[kunci].push(r);
+  });
+  return urutan.map(function (kunci) {
+    return grup[kunci].length === 1 ? grup[kunci][0] : gabungSk_(grup[kunci]);
+  });
+}
+
+/**
+ * Gabungan saat sinkronisasi memperbarui SK lama: field kosong di
+ * sumber tidak menghapus data lama (mis. kategori "Rektor"), dan
+ * tautan PDF Drive pusat tidak ditimpa tautan PDF sumber Base44.
+ */
+function mergeSk_(existing, incoming) {
+  var hasil = {};
+  COLLECTIONS.arsip_sk.fields.forEach(function (f) { hasil[f] = incoming[f]; });
+  ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan',
+    'ukuranBerkas'].forEach(function (f) {
+    if (!String(hasil[f] || '').trim() && String(existing[f] || '').trim()) {
+      hasil[f] = existing[f];
+    }
+  });
+  if (isDriveUrl_(existing.pdfUrl) && !isDriveUrl_(hasil.pdfUrl)) {
+    hasil.pdfUrl = existing.pdfUrl;
+  } else if (!String(hasil.pdfUrl || '').trim()) {
+    hasil.pdfUrl = existing.pdfUrl || '';
+  }
+  return hasil;
+}
+
+/**
+ * Bersihkan baris SK duplikat di sheet Arsip SK (kunciSk_ sama):
+ * satu baris dipertahankan (PDF Drive pusat diutamakan, field kosong
+ * dilengkapi dari duplikatnya), baris duplikat lain dihapus.
+ * Idempoten dan hanya menyentuh sheet Arsip SK. Mengembalikan
+ * {sebelum, sesudah, dihapus}.
+ */
+function bersihkanDuplikatSk_() {
+  var def = COLLECTIONS.arsip_sk;
+  var ss = getSpreadsheet_();
+  var sheet = ensureSheet_(ss, def.sheet, def.fields);
+  var headers = sheetHeaders_(sheet);
+  var values = sheet.getDataRange().getValues();
+
+  var grup = {};
+  var total = 0;
+  for (var r = 1; r < values.length; r++) {
+    var record = {};
+    def.fields.forEach(function (f) {
+      var i = headers.indexOf(f);
+      record[f] = i === -1 ? '' : cellToValue_(f, values[r][i]);
+    });
+    var kosong = def.fields.every(function (f) {
+      return !String(record[f] || '').trim();
+    });
+    if (kosong) continue;
+    total++;
+    var kunci = kunciSk_(record);
+    if (!kunci) continue; // tanpa nomor & judul: jangan disentuh
+    if (!grup[kunci]) grup[kunci] = [];
+    grup[kunci].push({ rowNumber: r + 1, record: record, raw: values[r] });
+  }
+
+  var barisHapus = [];
+  var now = new Date().toISOString();
+  Object.keys(grup).forEach(function (kunci) {
+    var anggota = grup[kunci];
+    if (anggota.length < 2) return;
+    var gabungan = gabungSk_(anggota.map(function (a) { return a.record; }));
+    // Baris yang dipertahankan = pemilik id hasil gabungan (terbaik).
+    var penjaga = anggota.filter(function (a) {
+      return a.record.id === gabungan.id;
+    })[0] || anggota[0];
+    gabungan.id = penjaga.record.id || gabungan.id;
+    gabungan.createdAt = penjaga.record.createdAt || gabungan.createdAt;
+    gabungan.updatedAt = now;
+    sheet.getRange(penjaga.rowNumber, 1, 1, headers.length)
+      .setValues([recordToRow_(headers, def.fields, gabungan, penjaga.raw)]);
+    anggota.forEach(function (a) {
+      if (a.rowNumber !== penjaga.rowNumber) barisHapus.push(a.rowNumber);
+    });
+  });
+
+  // Hapus dari bawah agar nomor baris lain tidak bergeser.
+  barisHapus.sort(function (a, b) { return b - a; });
+  barisHapus.forEach(function (rowNumber) { sheet.deleteRow(rowNumber); });
+  if (barisHapus.length > 0) invalidatePublicCache_();
+  return { sebelum: total, sesudah: total - barisHapus.length, dihapus: barisHapus.length };
+}
+
+/**
+ * Jalankan manual dari editor Apps Script bila arsip SK terlanjur
+ * duplikat: menyisakan satu baris per SK unik (PDF Drive pusat
+ * dipertahankan). Sinkronisasi SK juga menjalankannya otomatis.
+ */
+function bersihkanDuplikatSk() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var hasil = bersihkanDuplikatSk_();
+    Logger.log('bersihkanDuplikatSk: ' + hasil.sebelum + ' baris -> ' +
+      hasil.sesudah + ' SK unik (' + hasil.dihapus + ' duplikat dihapus).');
+    return hasil;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /**
  * Sinkron arsip SK dari Base44 arsipsk2026, entitas SK_Archive
- * (sudah terverifikasi dari versi Muse). Dedupe nomor+tanggal+PDF.
+ * (sudah terverifikasi dari versi Muse). Dedupe kunciSk_
+ * (nomor+judul+tanggal, tanpa URL PDF), tautan PDF Drive pusat dan
+ * field lama yang kosong di sumber dipertahankan (mergeSk_), lalu
+ * duplikat lama di sheet dibersihkan otomatis.
  */
 function sinkronSkBase44() {
   try {
@@ -1229,16 +1705,14 @@ function sinkronSkBase44() {
       };
     }).filter(function (r) { return r.nomorSk || r.judul; });
 
-    // Nomor SK bisa berulang untuk SK berbeda, jadi kunci dedupe memakai
-    // nomor + tanggal + URL PDF agar tidak ada SK yang tertimpa.
-    var hasil = upsertMany_('arsip_sk', records, function (r) {
-      var nomor = String(r.nomorSk || '').trim().toLowerCase();
-      if (!nomor && !r.judul) return '';
-      return nomor + '|' + normalizeDate_(r.tanggalSk || '') + '|' +
-        String(r.pdfUrl || r.judul || '').toLowerCase();
-    });
+    var hasil = upsertMany_('arsip_sk', records, kunciSk_, mergeSk_);
+    var bersih = bersihkanDuplikatSk_();
     var keterangan = 'Arsip SK: ' + hasil.baru + ' baru, ' +
-      hasil.diperbarui + ' diperbarui dari ' + records.length + ' SK sumber.';
+      hasil.diperbarui + ' diperbarui dari ' + records.length + ' SK sumber' +
+      (bersih.dihapus > 0
+        ? '; ' + bersih.dihapus + ' duplikat lama dihapus, tersisa ' +
+          bersih.sesudah + ' SK unik.'
+        : '; total ' + bersih.sesudah + ' SK unik.');
     Logger.log('sinkronSkBase44: ' + keterangan);
     catatSinkron('sk', keterangan);
     return { ok: true, hasil: hasil };

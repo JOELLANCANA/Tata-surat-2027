@@ -68,16 +68,28 @@ const state = {
   publikBulan: "",
   publikSig: "",
   memuatPublik: false,
+  muatPublikBerikut: false,
+  /* Pengarsipan per tahun: bawaan tahun berjalan menurut tanggal hari ini
+     (2026 sekarang; otomatis 2027 mulai 1 Jan 2027). Tahun sebelumnya
+     tetap dapat dipilih penuh; data hanya disaring menurut tanggal. */
+  tahunTerpilih: new Date().getFullYear(),
+  tahunTersedia: [],
+  rekapBackend: {},          // tahun -> rekap ternormalisasi dari backend
+  statistikTahunBackend: {}, // tahun -> statistik scoped tahun dari backend
+  statistikTotal: null,      // statistik semua tahun (bila backend mengirim)
   ringkasanBulan: {},
   ringkasanDariBackend: false,
+  ringkasanCakupanTahun: {}, // tahun yang ringkasanBulan-nya lengkap dari backend
   melengkapiRingkasan: false,
+  lengkapiBerikut: null,
+  skTahunDiinisialisasi: false,
   agenda: null,
   agendaDiperbarui: null,
   agendaGagal: false,
   memuatAgenda: false
 };
 const BARIS_PER_HALAMAN = 10;
-const CACHE_PUBLIK_KEY = "tatasurat_publik_v2";
+const CACHE_PUBLIK_KEY = "tatasurat_publik_v3";
 
 /* ---------- Util ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -86,6 +98,98 @@ const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({"&":"&amp
 const uid = () => "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
 const bulanIni = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
 const hariIni = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+
+/* ---------- Pengarsipan per tahun ---------- */
+const tahunBerjalan = () => new Date().getFullYear();
+function tahunDariNilai(v) {
+  const m = String(v == null ? "" : v).match(/^(\d{4})/);
+  const th = m ? Number(m[1]) : NaN;
+  return th >= 2000 && th <= 2100 ? th : null;
+}
+function catatTahunTersedia(daftar) {
+  (Array.isArray(daftar) ? daftar : [daftar]).forEach(v => {
+    const th = tahunDariNilai(v);
+    if (th && !state.tahunTersedia.includes(th)) state.tahunTersedia.push(th);
+  });
+}
+/* Pilihan tahun: semua tahun berdata yang diketahui + tahun berjalan +
+   tahun sebelumnya (arsip selalu dapat dibuka) + tahun terpilih. */
+function daftarTahunPilihan() {
+  const set = new Set(state.tahunTersedia);
+  Object.keys(state.ringkasanBulan).forEach(ym => { const th = tahunDariNilai(ym); if (th) set.add(th); });
+  Object.keys(state.rekapBackend).forEach(th => set.add(Number(th)));
+  set.add(tahunBerjalan()); set.add(tahunBerjalan() - 1); set.add(state.tahunTerpilih);
+  return Array.from(set).filter(th => th >= 2000 && th <= 2100).sort((a, b) => b - a);
+}
+function statusTahun(th) {
+  th = Number(th);
+  return th === tahunBerjalan() ? "tahun berjalan" : th < tahunBerjalan() ? "arsip" : "mendatang";
+}
+function labelTahun(th) { return th + " (" + statusTahun(th) + ")"; }
+function opsiTahunHtml(terpilih, denganSemua) {
+  return (denganSemua ? '<option value="">Semua tahun</option>' : "") +
+    daftarTahunPilihan().map(th =>
+      '<option value="' + th + '"' + (String(th) === String(terpilih) ? " selected" : "") + ">" + esc(labelTahun(th)) + "</option>").join("");
+}
+/* Semua pemilih tahun global ([data-tahun-select] di landing & dashboard)
+   selalu sinkron; label tahun pada judul seksi ikut diperbarui. Polling
+   memanggil ini tanpa mengubah pilihan pengguna. */
+function isiPemilihTahun() {
+  $$("[data-tahun-select]").forEach(sel => {
+    sel.innerHTML = opsiTahunHtml(state.tahunTerpilih, false);
+    sel.value = String(state.tahunTerpilih);
+  });
+  $$(".tahun-label").forEach(el => { el.textContent = "— " + state.tahunTerpilih; });
+  $$("[data-tahun-status]").forEach(el => {
+    el.textContent = state.tahunTerpilih === tahunBerjalan()
+      ? "Menampilkan tahun berjalan " + state.tahunTerpilih
+      : "Menampilkan arsip " + state.tahunTerpilih;
+  });
+}
+/* Bulan-bulan dalam satu tahun, terbaru lebih dulu. Tahun berjalan hanya
+   sampai bulan ini; tahun arsip/mendatang menampilkan 12 bulan penuh. */
+function bulanDalamTahun(th) {
+  th = Number(th);
+  const batas = th === tahunBerjalan() ? new Date().getMonth() + 1 : 12;
+  const out = [];
+  for (let m = batas; m >= 1; m--) out.push(th + "-" + String(m).padStart(2, "0"));
+  return out;
+}
+function bulanBawaanTahun(th) {
+  th = Number(th);
+  if (th === tahunBerjalan()) return bulanIni();
+  const berdata = bulanDalamTahun(th).filter(ym => {
+    const r = state.ringkasanBulan[ym] || {};
+    return (r.masuk || 0) + (r.keluar || 0) + (r.distribusi || 0) + (r.sk || 0) > 0;
+  });
+  return berdata[0] || th + "-12";
+}
+function sinkronBulanLanding() {
+  const bawaan = bulanBawaanTahun(state.tahunTerpilih);
+  isiDropdownBulan();
+  const selR = $("#riwayatBulan"), selD = $("#distribusiBulan");
+  if (selR) selR.value = bawaan;
+  if (selD) selD.value = bawaan;
+  const selSk = $("#skTahun");
+  if (selSk) selSk.value = String(state.tahunTerpilih);
+  const selSkB = $("#skBulan");
+  if (selSkB) selSkB.value = "";
+}
+/* Ganti tahun arsip yang ditampilkan di seluruh landing (statistik,
+   galeri, riwayat, distribusi, SK, rekap). Data tidak dihapus/dipindah. */
+function gantiTahun(th, opsi) {
+  th = tahunDariNilai(th);
+  if (!th) return;
+  state.tahunTerpilih = th;
+  state.halaman = { riwayat: 1, distribusi: 1, sk: 1 };
+  isiPemilihTahun();
+  sinkronBulanLanding();
+  if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
+  renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderSkPublik();
+  if (!opsi || !opsi.tanpaMuat) {
+    if (!$("#landing").hidden) loadPublik();
+  }
+}
 function tglIndo(iso) {
   if (!iso) return "-";
   const d = new Date(String(iso).slice(0, 10) + "T00:00:00");
@@ -127,26 +231,34 @@ const DEMO_KEY = "tatasurat_demo_v1";
 function seedDemo() {
   const b = bulanIni(), t = hariIni();
   const d = n => b + "-" + String(Math.min(n, 28)).padStart(2, "0");
+  /* Contoh arsip tahun sebelumnya agar pemilih tahun/rekap dapat dicoba. */
+  const thLalu = tahunBerjalan() - 1, bLalu = thLalu + "-12";
+  const dLalu = n => bLalu + "-" + String(Math.min(n, 28)).padStart(2, "0");
   return {
     surat_masuk: [
       { id: "demo-sm-1", nomorSurat: "B-101/Un.08/PP.00.9/" + b, tanggalSurat: d(2), tanggalTerima: d(3), pengirim: "Fakultas Syariah dan Hukum", perihal: "Permohonan persetujuan kegiatan seminar nasional", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diproses", sifat: "Biasa", lampiranUrl: "" },
       { id: "demo-sm-2", nomorSurat: "B-102/Un.08/KP.01/" + b, tanggalSurat: d(5), tanggalTerima: d(6), pengirim: "Biro AUPK", perihal: "Undangan rapat koordinasi kepegawaian", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Didisposisikan", sifat: "Penting", lampiranUrl: "" },
-      { id: "demo-sm-3", nomorSurat: "RHS-01/" + b, tanggalSurat: d(7), tanggalTerima: d(7), pengirim: "SPI", perihal: "Dokumen pemeriksaan internal", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diterima", sifat: "Rahasia", lampiranUrl: "" }
+      { id: "demo-sm-3", nomorSurat: "RHS-01/" + b, tanggalSurat: d(7), tanggalTerima: d(7), pengirim: "SPI", perihal: "Dokumen pemeriksaan internal", ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diterima", sifat: "Rahasia", lampiranUrl: "" },
+      { id: "demo-sm-lalu-1", nomorSurat: "B-900/Un.08/PP.00.9/" + bLalu, tanggalSurat: dLalu(10), tanggalTerima: dLalu(11), pengirim: "Fakultas Dakwah dan Komunikasi", perihal: "Laporan kegiatan pengabdian masyarakat tahun " + thLalu, ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diarsipkan", sifat: "Biasa", lampiranUrl: "" },
+      { id: "demo-sm-lalu-2", nomorSurat: "B-901/Un.08/KP.01/" + bLalu, tanggalSurat: dLalu(15), tanggalTerima: dLalu(16), pengirim: "Biro AAKK", perihal: "Rekap wisuda dan ijazah tahun " + thLalu, ditujukan: "Rektor " + NAMA_INSTANSI, status: "Diarsipkan", sifat: "Biasa", lampiranUrl: "" }
     ],
     surat_keluar: [
       { id: "demo-sk-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, tanggalSurat: d(4), tanggalKirim: d(5), tujuan: "Seluruh Fakultas dan Unit", perihal: "Edaran pelaksanaan apel pagi dan disiplin kerja", status: "Terkirim", sifat: "Biasa", lampiranUrl: "" },
-      { id: "demo-sk-2", nomorSurat: "B-202/Un.08/R/PP.00/" + b, tanggalSurat: d(9), tanggalKirim: "", tujuan: "Kementerian Agama RI", perihal: "Laporan capaian kinerja triwulan", status: "Ditandatangani", sifat: "Penting", lampiranUrl: "" }
+      { id: "demo-sk-2", nomorSurat: "B-202/Un.08/R/PP.00/" + b, tanggalSurat: d(9), tanggalKirim: "", tujuan: "Kementerian Agama RI", perihal: "Laporan capaian kinerja triwulan", status: "Ditandatangani", sifat: "Penting", lampiranUrl: "" },
+      { id: "demo-sk-lalu-1", nomorSurat: "B-800/Un.08/R/HM.01/" + bLalu, tanggalSurat: dLalu(12), tanggalKirim: dLalu(13), tujuan: "Seluruh Fakultas dan Unit", perihal: "Edaran penutupan tahun anggaran " + thLalu, status: "Diarsipkan", sifat: "Biasa", lampiranUrl: "" }
     ],
     surat_distribusi: [
       { id: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, tanggalSurat: d(4), perihal: "Edaran pelaksanaan apel pagi dan disiplin kerja", suratKeluarId: "demo-sk-1", fotoUrl: "", petugasPengirim: "Irfani", catatan: "" }
     ],
     distribusi: [
       { id: "demo-d-1", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Dekan Fakultas Syariah dan Hukum", jabatan: "Dekan", instansiPenerima: "Fakultas Syariah dan Hukum", petugasPengirim: "Irfani", status: "Diterima", lampiranUrl: "" },
-      { id: "demo-d-2", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansiPenerima: "UPT Perpustakaan", petugasPengirim: "Irfani", status: "Terkirim", lampiranUrl: "" }
+      { id: "demo-d-2", suratDistribusiId: "demo-sd-1", nomorSurat: "B-201/Un.08/R/HM.01/" + b, judulSurat: "Edaran pelaksanaan apel pagi dan disiplin kerja", tanggal: d(5), namaPenerima: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansiPenerima: "UPT Perpustakaan", petugasPengirim: "Irfani", status: "Terkirim", lampiranUrl: "" },
+      { id: "demo-d-lalu-1", suratDistribusiId: "", nomorSurat: "B-800/Un.08/R/HM.01/" + bLalu, judulSurat: "Edaran penutupan tahun anggaran " + thLalu, tanggal: dLalu(14), namaPenerima: "Dekan Fakultas Dakwah dan Komunikasi", jabatan: "Dekan", instansiPenerima: "Fakultas Dakwah dan Komunikasi", petugasPengirim: "Irfani", status: "Diterima", lampiranUrl: "" }
     ],
     arsip_sk: [
       { id: "demo-ask-1", nomorSk: "SK-001/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(3), judul: "Penetapan panitia wisuda sarjana", kategori: "Penetapan", penandatangan: "Rektor " + NAMA_INSTANSI, pdfUrl: CFG.LINK_DRIVE_SK || "" },
-      { id: "demo-ask-2", nomorSk: "SK-002/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(8), judul: "Pengangkatan tim penyusun borang akreditasi", kategori: "Pengangkatan", pdfUrl: CFG.LINK_DRIVE_SK || "" }
+      { id: "demo-ask-2", nomorSk: "SK-002/Un.08/R/KP.07/" + new Date().getFullYear(), tanggalSk: d(8), judul: "Pengangkatan tim penyusun borang akreditasi", kategori: "Pengangkatan", pdfUrl: CFG.LINK_DRIVE_SK || "" },
+      { id: "demo-ask-lalu-1", nomorSk: "SK-900/Un.08/R/KP.07/" + thLalu, tanggalSk: dLalu(18), judul: "Penetapan kalender akademik tahun " + thLalu, kategori: "Penetapan", penandatangan: "Rektor " + NAMA_INSTANSI, pdfUrl: CFG.LINK_DRIVE_SK || "" }
     ],
     pengumuman: [
       { id: "demo-p-1", judul: "Layanan persuratan", isi: "Pengajuan surat masuk dan keluar dilayani pada hari kerja pukul 08.00–16.30 WIB di Bagian Tata Usaha Rektorat.", tanggal: t, aktif: true }
@@ -170,10 +282,11 @@ function demoDb() {
 }
 function demoSave(db) { try { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); } catch (e) { /* abaikan */ } }
 const DATE_FIELD = { surat_masuk: "tanggalTerima", surat_keluar: "tanggalSurat", distribusi: "tanggal", surat_distribusi: "tanggalSurat", arsip_sk: "tanggalSk", pengumuman: "tanggal" };
-function filterRows(rows, collection, cari, bulan) {
+function filterRows(rows, collection, cari, bulan, tahun) {
   let out = rows.slice();
   const df = DATE_FIELD[collection];
   if (bulan && df) out = out.filter(r => String(r[df] || r.tanggalSurat || "").slice(0, 7) === bulan);
+  if (tahun && df) out = out.filter(r => String(r[df] || r.tanggalSurat || "").slice(0, 4) === String(tahun));
   if (cari) {
     const q = cari.toLowerCase();
     out = out.filter(r => Object.values(r).join(" ").toLowerCase().includes(q));
@@ -190,25 +303,47 @@ function demoApi(action, payload) {
     return { token: "demo-token", role: payload.role, namaRole: ROLES[payload.role] };
   }
   if (action === "publicData") {
-    const bulan = payload.bulan || bulanIni();
+    /* Kontrak pengarsipan per tahun (juga diharapkan dari backend asli):
+       payload {tahun, bulan, bulanDistribusi}; statistik = tahun terpilih,
+       statistikTotal = semua tahun, daftarTahun + ringkasanBulan (termasuk
+       sk) mencakup semua tahun berdata, rekapTahunan = rincian 12 bulan. */
+    const tahun = tahunDariNilai(payload.tahun) || tahunBerjalan();
+    const bulan = payload.bulan || bulanBawaanTahun(tahun);
+    const bulanDist = payload.bulanDistribusi || bulan;
     const peng = db.pengaturan[0] || {};
+    const ringkasanBulan = (() => { const r = {};
+      const catat = (ym, k) => { if (/^\d{4}-\d{2}$/.test(ym || "")) { r[ym] = r[ym] || { masuk: 0, keluar: 0, distribusi: 0, sk: 0 }; r[ym][k]++; } };
+      db.surat_masuk.forEach(x => catat(String(x.tanggalTerima || x.tanggalSurat || "").slice(0, 7), "masuk"));
+      db.surat_keluar.forEach(x => catat(String(x.tanggalSurat || x.tanggalKirim || "").slice(0, 7), "keluar"));
+      db.distribusi.forEach(x => catat(String(x.tanggal || "").slice(0, 7), "distribusi"));
+      db.arsip_sk.forEach(x => catat(String(x.tanggalSk || "").slice(0, 7), "sk")); return r; })();
+    const perBulan = [];
+    for (let m = 1; m <= 12; m++) {
+      const ym = tahun + "-" + String(m).padStart(2, "0");
+      const r = ringkasanBulan[ym] || { masuk: 0, keluar: 0, distribusi: 0, sk: 0 };
+      perBulan.push({ bulan: ym, masuk: r.masuk, keluar: r.keluar, distribusi: r.distribusi, sk: r.sk });
+    }
+    const jumlah = k => perBulan.reduce((a, r) => a + r[k], 0);
     return {
+      tahun: tahun,
+      daftarTahun: Array.from(new Set(Object.keys(ringkasanBulan).map(ym => Number(ym.slice(0, 4)))
+        .concat([tahunBerjalan(), tahunBerjalan() - 1]))).sort((a, b) => b - a),
       pengaturan: { judul: peng.judul || CFG.JUDUL, subjudul: peng.subjudul || CFG.SUBJUDUL },
-      statistik: { suratMasuk: db.surat_masuk.length, suratKeluar: db.surat_keluar.length, distribusi: db.distribusi.length, sk: db.arsip_sk.length },
+      statistik: { suratMasuk: jumlah("masuk"), suratKeluar: jumlah("keluar"), distribusi: jumlah("distribusi"), sk: jumlah("sk") },
+      statistikTotal: { suratMasuk: db.surat_masuk.length, suratKeluar: db.surat_keluar.length, distribusi: db.distribusi.length, sk: db.arsip_sk.length },
+      rekapTahunan: { tahun: tahun, totalMasuk: jumlah("masuk"), totalKeluar: jumlah("keluar"),
+        totalDistribusi: jumlah("distribusi"), totalSk: jumlah("sk"), perBulan: perBulan },
       suratMasuk: filterRows(db.surat_masuk, "surat_masuk", "", bulan),
       suratKeluar: filterRows(db.surat_keluar, "surat_keluar", "", bulan),
-      distribusi: filterRows(db.distribusi, "distribusi", "", bulan),
+      distribusi: filterRows(db.distribusi, "distribusi", "", bulanDist),
       arsipSk: filterRows(db.arsip_sk, "arsip_sk", "", ""),
-      ringkasanBulan: (() => { const r = {}; const catat = (ym, k) => { if (/^\d{4}-\d{2}$/.test(ym || "")) { r[ym] = r[ym] || { masuk: 0, keluar: 0, distribusi: 0 }; r[ym][k]++; } };
-        db.surat_masuk.forEach(x => catat(String(x.tanggalTerima || x.tanggalSurat || "").slice(0, 7), "masuk"));
-        db.surat_keluar.forEach(x => catat(String(x.tanggalSurat || x.tanggalKirim || "").slice(0, 7), "keluar"));
-        db.distribusi.forEach(x => catat(String(x.tanggal || "").slice(0, 7), "distribusi")); return r; })(),
+      ringkasanBulan: ringkasanBulan,
       pengumuman: db.pengumuman.filter(p => p.aktif !== false && p.aktif !== "false"),
       sinkronisasi: { surat: null, distribusi: null, sk: null }
     };
   }
   if (action === "list") {
-    const rows = filterRows(db[payload.collection] || [], payload.collection, payload.cari || "", payload.bulan || "");
+    const rows = filterRows(db[payload.collection] || [], payload.collection, payload.cari || "", payload.bulan || "", payload.tahun || "");
     return { rows: payload.limit ? rows.slice(0, payload.limit) : rows, total: rows.length };
   }
   if (action === "save") {
@@ -345,7 +480,7 @@ function renderRiwayat() {
   const masuk = state.riwayatTab === "masuk";
   let rows = (masuk ? data.suratMasuk : data.suratKeluar) || [];
   if (cari) rows = rows.filter(r => !isRahasia(r) && Object.values(r).join(" ").toLowerCase().includes(cari));
-  if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat pada bulan ini.</div>'; return; }
+  if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat pada ' + esc(namaBulanYm(($("#riwayatBulan") || {}).value || "")) + '.</div>'; return; }
   const head = "<tr><th>Tgl</th><th>Perihal</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Status</th></tr>";
   const batas = batasiBaris(rows, "riwayat", cari);
   const body = batas.tampil.map(r => {
@@ -371,7 +506,7 @@ function renderDistribusiPublik() {
   const cari = ($("#distribusiCari").value || "").toLowerCase();
   let rows = data.distribusi || [];
   if (cari) rows = rows.filter(r => Object.values(r).join(" ").toLowerCase().includes(cari));
-  if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada bulan ini.</div>'; return; }
+  if (!rows.length) { $("#distribusiPublikList").innerHTML = '<div class="empty">Tidak ada distribusi pada ' + esc(namaBulanYm(($("#distribusiBulan") || {}).value || "")) + '.</div>'; return; }
   const batasD = batasiBaris(rows, "distribusi", cari);
   $("#distribusiPublikList").innerHTML = "<table class=\"publik-table\"><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Status</th></tr></thead><tbody>" +
     batasD.tampil.map(r => "<tr><td>" + tglSingkat(r.tanggal).replace(/ \d{4}$/, "") + "</td><td><strong>" + esc(r.judulSurat || r.nomorSurat) + "</strong><br><span class='muted small mono'>" + esc(r.nomorSurat) + "</span></td><td>" + esc(r.namaPenerima) + ((r.jabatan || r.instansiPenerima) ? "<br><span class='muted small'>" + esc([r.jabatan, r.instansiPenerima].filter(Boolean).join(" · ")) + "</span>" : "") + "</td><td>" + badgeStatus(r.status) + (r.lampiranUrl ? "<br><a href='" + esc(r.lampiranUrl) + "' target='_blank' rel='noopener'>Lampiran</a>" : "") + "</td></tr>").join("") +
@@ -388,11 +523,14 @@ function renderSkPublik() {
   const bulan = $("#skBulan").value, tahun = $("#skTahun").value, kat = $("#skKategori").value;
   // Kotak bulanan hanya ringkasan/filter; daftar lengkap selalu tampil di bawahnya.
   const perBulan = {};
-  semua.forEach(r => { const ym = String(r.tanggalSk || "").slice(0, 7); if (/^\d{4}-\d{2}$/.test(ym)) perBulan[ym] = (perBulan[ym] || 0) + 1; });
+  semua.forEach(r => { const ym = String(r.tanggalSk || "").slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym) && (!tahun || ym.slice(0, 4) === String(tahun))) perBulan[ym] = (perBulan[ym] || 0) + 1; });
   const bulanUrut = Object.keys(perBulan).sort().reverse();
+  const totalLingkup = tahun ? semua.filter(r => String(r.tanggalSk || "").slice(0, 4) === String(tahun)).length : semua.length;
   const ringkas = $("#skBulanRingkas");
   if (ringkas) {
-    ringkas.innerHTML = '<button type="button" class="sk-chip' + (!bulan ? " active" : "") + '" data-sk-bulan="">Semua <strong>' + semua.length.toLocaleString("id-ID") + " SK</strong></button>" +
+    ringkas.innerHTML = '<button type="button" class="sk-chip' + (!bulan ? " active" : "") + '" data-sk-bulan="">Semua' +
+      (tahun ? " " + esc(tahun) : " tahun") + ' <strong>' + totalLingkup.toLocaleString("id-ID") + " SK</strong></button>" +
       bulanUrut.map(ym => '<button type="button" class="sk-chip' + (bulan === ym ? " active" : "") + '" data-sk-bulan="' + ym + '">' +
         NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) + " <strong>" + perBulan[ym].toLocaleString("id-ID") + " SK</strong></button>").join("");
     $$("#skBulanRingkas [data-sk-bulan]").forEach(b => b.addEventListener("click", () => {
@@ -446,40 +584,214 @@ const NAMA_BULAN = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Ag
 function namaBulanYm(ym) {
   return /^\d{4}-\d{2}$/.test(ym || "") ? NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) : ym;
 }
-function daftarBulanTerakhir(n) {
-  const sekarang = new Date(), out = [];
-  for (let i = 0; i < n; i++) {
-    const d = new Date(sekarang.getFullYear(), sekarang.getMonth() - i, 1);
-    out.push(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
-  }
-  return out;
-}
-function catatRingkasan(ym, masuk, keluar, distribusi) {
+function catatRingkasan(ym, masuk, keluar, distribusi, sk) {
   if (!/^\d{4}-\d{2}$/.test(ym || "")) return;
   const r = state.ringkasanBulan[ym] || (state.ringkasanBulan[ym] = {});
-  if (masuk != null) r.masuk = masuk;
-  if (keluar != null) r.keluar = keluar;
-  if (distribusi != null) r.distribusi = distribusi;
+  if (masuk != null) r.masuk = Number(masuk);
+  if (keluar != null) r.keluar = Number(keluar);
+  if (distribusi != null) r.distribusi = Number(distribusi);
+  if (sk != null) r.sk = Number(sk);
+  catatTahunTersedia(ym.slice(0, 4));
 }
 function serapRingkasanBackend(ringkasan) {
   if (!ringkasan) return false;
   let ada = false;
-  if (Array.isArray(ringkasan)) {
-    ringkasan.forEach(r => { if (r && r.bulan) { catatRingkasan(r.bulan, r.masuk, r.keluar, r.distribusi); ada = true; } });
-  } else if (typeof ringkasan === "object") {
-    Object.keys(ringkasan).forEach(ym => { const r = ringkasan[ym] || {}; catatRingkasan(ym, r.masuk, r.keluar, r.distribusi); ada = true; });
-  }
+  const catat = (ym, r) => {
+    if (!/^\d{4}-\d{2}$/.test(ym || "") || !r) return;
+    catatRingkasan(ym, r.masuk, r.keluar, r.distribusi, r.sk);
+    state.ringkasanCakupanTahun[ym.slice(0, 4)] = true;
+    ada = true;
+  };
+  if (Array.isArray(ringkasan)) ringkasan.forEach(r => { if (r && r.bulan) catat(r.bulan, r); });
+  else if (typeof ringkasan === "object") Object.keys(ringkasan).forEach(ym => catat(ym, ringkasan[ym] || {}));
   if (ada) state.ringkasanDariBackend = true;
   return ada;
 }
-/* Dropdown bulan berjumlah seperti TataSurat asli. Bulan yang tersedia:
-   semua bulan berdata dari backend (ringkasanBulan) + 12 bulan terakhir. */
+/* Serap field pengarsipan per tahun dari respons publicData backend baru.
+   Backend lama yang belum mengirimnya tetap jalan: jumlah bulan dilengkapi
+   di latar lewat lengkapiRingkasanBulan(). */
+function serapDataTahun(data) {
+  if (!data) return;
+  catatTahunTersedia(data.daftarTahun || data.tahunTersedia || []);
+  if (data.statistikTotal) state.statistikTotal = data.statistikTotal;
+  const thData = tahunDariNilai(data.tahun);
+  if (thData) catatTahunTersedia(thData);
+  const rekapList = Array.isArray(data.rekapTahunan) ? data.rekapTahunan
+    : data.rekapTahunan ? [data.rekapTahunan] : [];
+  rekapList.forEach(rk => {
+    if (!rk) return;
+    const th = tahunDariNilai(rk.tahun) || thData;
+    if (!th) return;
+    const perBulan = Array.isArray(rk.perBulan) ? rk.perBulan
+      : rk.perBulan && typeof rk.perBulan === "object"
+        ? Object.keys(rk.perBulan).map(ym => Object.assign({ bulan: ym }, rk.perBulan[ym])) : [];
+    perBulan.forEach(r => { if (r && r.bulan) catatRingkasan(r.bulan, r.masuk, r.keluar, r.distribusi, r.sk); });
+    if (perBulan.length) state.ringkasanCakupanTahun[String(th)] = true;
+    const total = rk.total || {};
+    state.rekapBackend[th] = {
+      tahun: th,
+      masuk: rk.totalMasuk != null ? Number(rk.totalMasuk) : rk.masuk != null ? Number(rk.masuk)
+        : total.masuk != null ? Number(total.masuk) : total.suratMasuk != null ? Number(total.suratMasuk) : null,
+      keluar: rk.totalKeluar != null ? Number(rk.totalKeluar) : rk.keluar != null ? Number(rk.keluar)
+        : total.keluar != null ? Number(total.keluar) : total.suratKeluar != null ? Number(total.suratKeluar) : null,
+      distribusi: rk.totalDistribusi != null ? Number(rk.totalDistribusi)
+        : rk.distribusi != null ? Number(rk.distribusi) : total.distribusi != null ? Number(total.distribusi) : null,
+      sk: rk.totalSk != null ? Number(rk.totalSk) : rk.sk != null ? Number(rk.sk)
+        : total.sk != null ? Number(total.sk) : null
+    };
+    catatTahunTersedia(th);
+  });
+  if (data.statistikTahun && typeof data.statistikTahun === "object") {
+    Object.keys(data.statistikTahun).forEach(th => {
+      if (tahunDariNilai(th)) state.statistikTahunBackend[th] = data.statistikTahun[th];
+    });
+  }
+  /* statistik dianggap scoped tahun terpilih hanya bila backend baru
+     menandai tahunnya (mengirim tahun/daftarTahun/rekapTahunan). */
+  if (thData && data.statistik && (data.daftarTahun || data.rekapTahunan || data.statistikTotal)) {
+    state.statistikTahunBackend[thData] = data.statistik;
+  }
+}
+/* Rekap satu tahun dari ringkasan per bulan + SK. Bulan yang belum
+   diketahui (backend lama, masih dilengkapi) bernilai null -> tampil "—",
+   bukan angka parsial yang menyesatkan. Bulan mendatang = 0. */
+function hitungRekapTahun(th) {
+  th = Number(th);
+  const skPerBulan = {};
+  let skDiketahui = false;
+  if (state.publik && Array.isArray(state.publik.arsipSk)) {
+    skDiketahui = true;
+    state.publik.arsipSk.forEach(r => {
+      const ym = String(r.tanggalSk || "").slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) skPerBulan[ym] = (skPerBulan[ym] || 0) + 1;
+    });
+  }
+  const perBulan = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = th + "-" + String(m).padStart(2, "0");
+    const mendatang = th > tahunBerjalan() || (th === tahunBerjalan() && m > new Date().getMonth() + 1);
+    const r = state.ringkasanBulan[ym] || {};
+    const cakupan = !!state.ringkasanCakupanTahun[String(th)];
+    const ambil = k => mendatang ? 0 : r[k] != null ? Number(r[k]) : cakupan ? 0 : null;
+    const masuk = ambil("masuk"), keluar = ambil("keluar"), distribusi = ambil("distribusi");
+    const sk = mendatang ? 0 : r.sk != null ? Number(r.sk) : skDiketahui ? (skPerBulan[ym] || 0) : cakupan ? 0 : null;
+    const bagian = [masuk, keluar, distribusi, sk];
+    perBulan.push({ ym: ym, nama: NAMA_BULAN[m - 1], masuk: masuk, keluar: keluar, distribusi: distribusi, sk: sk,
+      total: bagian.every(v => v != null) ? bagian.reduce((a, v) => a + v, 0) : null });
+  }
+  const totalKategori = k => perBulan.every(r => r[k] != null)
+    ? perBulan.reduce((a, r) => a + r[k], 0) : null;
+  const total = { masuk: totalKategori("masuk"), keluar: totalKategori("keluar"),
+    distribusi: totalKategori("distribusi"), sk: totalKategori("sk") };
+  const rk = state.rekapBackend[th] || {};
+  const st = state.statistikTahunBackend[th] || {};
+  if (rk.masuk != null) total.masuk = rk.masuk;
+  if (rk.keluar != null) total.keluar = rk.keluar;
+  if (rk.distribusi != null) total.distribusi = rk.distribusi;
+  if (rk.sk != null) total.sk = rk.sk;
+  if (st.suratMasuk != null) total.masuk = Number(st.suratMasuk);
+  if (st.suratKeluar != null) total.keluar = Number(st.suratKeluar);
+  if (st.distribusi != null) total.distribusi = Number(st.distribusi);
+  if (st.sk != null) total.sk = Number(st.sk);
+  total.total = [total.masuk, total.keluar, total.distribusi, total.sk].every(v => v != null)
+    ? total.masuk + total.keluar + total.distribusi + total.sk : null;
+  return { tahun: th, perBulan: perBulan, total: total,
+    lengkap: perBulan.every(r => r.total != null) };
+}
+const angkaAtauStrip = v => v == null ? "—" : Number(v).toLocaleString("id-ID");
+function htmlRekapTahun(th) {
+  const rk = hitungRekapTahun(th);
+  const kartu = [["Surat Masuk", rk.total.masuk], ["Surat Keluar", rk.total.keluar],
+    ["Distribusi", rk.total.distribusi], ["Arsip SK", rk.total.sk]]
+    .map(k => '<div class="stat"><b>' + angkaAtauStrip(k[1]) + "</b><span>" + k[0] + " " + th + "</span></div>").join("");
+  const baris = rk.perBulan.map(r =>
+    "<tr><td>" + esc(r.nama) + " " + th + "</td><td>" + angkaAtauStrip(r.masuk) + "</td><td>" +
+    angkaAtauStrip(r.keluar) + "</td><td>" + angkaAtauStrip(r.distribusi) + "</td><td>" +
+    angkaAtauStrip(r.sk) + "</td><td><strong>" + angkaAtauStrip(r.total) + "</strong></td></tr>").join("");
+  const t = rk.total;
+  let html = '<div class="stats rekap-stats">' + kartu + "</div>" +
+    '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Bulan</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th></tr></thead><tbody>' +
+    baris +
+    '<tr class="rekap-total"><td>Total ' + th + "</td><td>" + angkaAtauStrip(t.masuk) + "</td><td>" +
+    angkaAtauStrip(t.keluar) + "</td><td>" + angkaAtauStrip(t.distribusi) + "</td><td>" +
+    angkaAtauStrip(t.sk) + "</td><td>" + angkaAtauStrip(t.total) + "</td></tr>" +
+    "</tbody></table></div>" +
+    (rk.lengkap ? "" : '<p class="muted small">Sebagian jumlah bulan masih dilengkapi dari server; angka bertanda “—” akan terisi otomatis.</p>');
+  /* Perbandingan antar tahun (arsip tahun lalu vs tahun berjalan). */
+  const tahunLain = daftarTahunPilihan().filter(x => x !== Number(th));
+  const semuaTahun = [Number(th)].concat(tahunLain).sort((a, b) => b - a);
+  if (semuaTahun.length > 1) {
+    html += '<h3 class="rekap-subjudul">Perbandingan Antar Tahun</h3>' +
+      '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
+      semuaTahun.map(x => {
+        const r = x === Number(th) ? rk : hitungRekapTahun(x), tt = r.total;
+        return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + "><td><strong>" + x + "</strong> " +
+          '<span class="badge beige">' + esc(statusTahun(x)) + "</span></td><td>" + angkaAtauStrip(tt.masuk) +
+          "</td><td>" + angkaAtauStrip(tt.keluar) + "</td><td>" + angkaAtauStrip(tt.distribusi) + "</td><td>" +
+          angkaAtauStrip(tt.sk) + "</td><td><strong>" + angkaAtauStrip(tt.total) + "</strong></td><td>" +
+          (x === Number(th) ? "" : '<button type="button" class="btn btn-outline btn-sm" data-rekap-tahun="' + x + '">Lihat</button>') +
+          "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+  return html;
+}
+function pasangTombolRekap(root) {
+  $$("[data-rekap-tahun]", root || document).forEach(b => b.addEventListener("click", () => {
+    const th = Number(b.dataset.rekapTahun);
+    if (!$("#dashboard").hidden) { gantiTahun(th, { tanpaMuat: true }); renderDashView("rekap-tahunan"); }
+    else { gantiTahun(th); const el = $("#rekap-tahunan"); if (el) el.scrollIntoView({ behavior: "smooth" }); }
+  }));
+}
+function renderRekapPublik() {
+  const el = $("#rekapTahunanIsi");
+  if (!el) return;
+  el.innerHTML = htmlRekapTahun(state.tahunTerpilih);
+  pasangTombolRekap(el);
+}
+function renderStatistikTahun() {
+  const info = $("#statistikTahunInfo"), hero = $("#heroStats");
+  if (!hero) return;
+  const rk = hitungRekapTahun(state.tahunTerpilih);
+  hero.innerHTML = statCards({ suratMasuk: rk.total.masuk, suratKeluar: rk.total.keluar, distribusi: rk.total.distribusi });
+  if (info) info.textContent = state.tahunTerpilih === tahunBerjalan()
+    ? "Statistik tahun berjalan " + state.tahunTerpilih + ":"
+    : "Statistik arsip tahun " + state.tahunTerpilih + ":";
+}
+function cetakRekapTahun(th) {
+  const rk = hitungRekapTahun(th), t = rk.total;
+  const rows = rk.perBulan.map(r => [r.nama + " " + th,
+    r.masuk == null ? "-" : r.masuk, r.keluar == null ? "-" : r.keluar,
+    r.distribusi == null ? "-" : r.distribusi, r.sk == null ? "-" : r.sk,
+    r.total == null ? "-" : r.total]);
+  rows.push(["TOTAL " + th, t.masuk == null ? "-" : t.masuk, t.keluar == null ? "-" : t.keluar,
+    t.distribusi == null ? "-" : t.distribusi, t.sk == null ? "-" : t.sk, t.total == null ? "-" : t.total]);
+  printLaporan("Rekap Tahunan Arsip Persuratan Tahun " + th + " (" + statusTahun(th) + ")",
+    ["Bulan", "Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK", "Total"], rows);
+}
+function unduhRekapCsv(th) {
+  const rk = hitungRekapTahun(th), t = rk.total;
+  const sel = v => v == null ? "" : v;
+  const baris = [["Rekap Tahunan TataSurat " + NAMA_INSTANSI], ["Tahun", th, statusTahun(th)], [],
+    ["Bulan", "Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK", "Total"]]
+    .concat(rk.perBulan.map(r => [r.nama + " " + th, sel(r.masuk), sel(r.keluar), sel(r.distribusi), sel(r.sk), sel(r.total)]))
+    .concat([["TOTAL " + th, sel(t.masuk), sel(t.keluar), sel(t.distribusi), sel(t.sk), sel(t.total)]]);
+  const csv = "\uFEFF" + baris.map(r => r.map(c => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = "rekap-tahunan-tatasurat-" + th + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/* Dropdown bulan berjumlah seperti TataSurat asli, kini hanya bulan-bulan
+   dalam tahun terpilih. Pilihan bulan pengguna dipertahankan saat polling
+   memperbarui label jumlahnya. */
 function isiDropdownBulan() {
   const selR = $("#riwayatBulan"), selD = $("#distribusiBulan");
   if (!selR || !selD) return;
-  const nilaiR = selR.value || bulanIni(), nilaiD = selD.value || bulanIni();
-  const bulanSet = new Set(daftarBulanTerakhir(12).concat(Object.keys(state.ringkasanBulan), [nilaiR, nilaiD, bulanIni()]));
-  const daftar = Array.from(bulanSet).filter(ym => /^\d{4}-\d{2}$/.test(ym)).sort().reverse();
+  const daftar = bulanDalamTahun(state.tahunTerpilih);
+  const bawaan = bulanBawaanTahun(state.tahunTerpilih);
+  const nilaiR = daftar.includes(selR.value) ? selR.value : bawaan;
+  const nilaiD = daftar.includes(selD.value) ? selD.value : bawaan;
   const labelR = ym => { const r = state.ringkasanBulan[ym] || {};
     return namaBulanYm(ym) + (r.masuk != null && r.keluar != null
       ? " — " + Number(r.masuk).toLocaleString("id-ID") + " masuk · " + Number(r.keluar).toLocaleString("id-ID") + " keluar" : ""); };
@@ -490,39 +802,53 @@ function isiDropdownBulan() {
   selD.innerHTML = daftar.map(ym => '<option value="' + ym + '">' + esc(labelD(ym)) + "</option>").join("");
   selR.value = nilaiR; selD.value = nilaiD;
 }
-const CACHE_RINGKASAN_KEY = "tatasurat_ringkasan_bulan_v1";
-/* Backend lama belum mengirim ringkasanBulan: lengkapi jumlah 12 bulan
-   terakhir di latar (berurutan, berjeda, ter-cache 15 menit) agar galeri
-   dan dropdown tetap berjumlah tanpa memperlambat landing. */
+const CACHE_RINGKASAN_KEY = "tatasurat_ringkasan_bulan_v2";
+/* Backend lama belum mengirim ringkasanBulan/rekapTahunan: lengkapi jumlah
+   bulan-bulan tahun terpilih di latar (berurutan, berjeda, ter-cache
+   15 menit) agar galeri, dropdown, statistik, dan rekap tahun itu tetap
+   lengkap tanpa memperlambat landing. */
 async function lengkapiRingkasanBulan() {
-  if (state.ringkasanDariBackend || state.melengkapiRingkasan || DEMO) return;
+  if (DEMO) return;
+  const th = state.tahunTerpilih;
+  if (state.ringkasanCakupanTahun[String(th)]) return;
+  if (state.melengkapiRingkasan) { state.lengkapiBerikut = th; return; }
   state.melengkapiRingkasan = true;
+  const segarkan = () => { isiDropdownBulan(); renderGaleri(); renderStatistikTahun(); renderRekapPublik(); };
   try {
     try {
-      const c = JSON.parse(localStorage.getItem(CACHE_RINGKASAN_KEY) || "null");
+      const c = JSON.parse(localStorage.getItem(CACHE_RINGKASAN_KEY) ||
+        localStorage.getItem("tatasurat_ringkasan_bulan_v1") || "null");
       if (c && Date.now() - c.waktu < 15 * 60 * 1000 && c.data) {
-        Object.keys(c.data).forEach(ym => { const r = c.data[ym]; catatRingkasan(ym, r.masuk, r.keluar, r.distribusi); });
-        isiDropdownBulan(); renderGaleri();
+        Object.keys(c.data).forEach(ym => { const r = c.data[ym]; catatRingkasan(ym, r.masuk, r.keluar, r.distribusi, r.sk); });
+        segarkan();
       }
     } catch (e) { /* abaikan */ }
-    const kurang = daftarBulanTerakhir(12).filter(ym => {
+    const kurang = bulanDalamTahun(th).filter(ym => {
       const r = state.ringkasanBulan[ym] || {};
       return r.masuk == null || r.keluar == null || r.distribusi == null;
     });
-    for (let i = 0; i < kurang.length && !state.ringkasanDariBackend; i += 3) {
+    for (let i = 0; i < kurang.length && !state.ringkasanCakupanTahun[String(th)]; i += 3) {
       await Promise.all(kurang.slice(i, i + 3).map(async ym => {
         try {
-          const data = await api("publicData", { bulan: ym });
+          const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
+          serapDataTahun(data);
           if (!serapRingkasanBackend(data.ringkasanBulan)) {
-            catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
+            catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length,
+              (data.distribusi || []).length, null);
           }
         } catch (e) { /* bulan ini dicoba lagi pada pemuatan berikutnya */ }
       }));
-      isiDropdownBulan(); renderGaleri();
+      segarkan();
       if (i + 3 < kurang.length) await new Promise(res => setTimeout(res, 250));
     }
     try { localStorage.setItem(CACHE_RINGKASAN_KEY, JSON.stringify({ waktu: Date.now(), data: state.ringkasanBulan })); } catch (e) { /* abaikan */ }
-  } finally { state.melengkapiRingkasan = false; }
+  } finally {
+    state.melengkapiRingkasan = false;
+    if (state.lengkapiBerikut && state.lengkapiBerikut !== th) {
+      state.lengkapiBerikut = null;
+      lengkapiRingkasanBulan();
+    } else state.lengkapiBerikut = null;
+  }
 }
 function isiDropdownSk(rows) {
   rows = rows || [];
@@ -530,17 +856,27 @@ function isiDropdownSk(rows) {
   rows.forEach(r => {
     const ym = String(r.tanggalSk || "").slice(0, 7), th = String(r.tanggalSk || "").slice(0, 4);
     if (/^\d{4}-\d{2}$/.test(ym)) perBulan[ym] = (perBulan[ym] || 0) + 1;
-    if (/^\d{4}$/.test(th)) perTahun[th] = (perTahun[th] || 0) + 1;
+    if (/^\d{4}$/.test(th)) { perTahun[th] = (perTahun[th] || 0) + 1; catatTahunTersedia(th); }
   });
   const selB = $("#skBulan"), selT = $("#skTahun"), selK = $("#skKategori");
+  if (selT) {
+    /* Bawaan mengikuti tahun terpilih (tahun berjalan); "Semua tahun"
+       tetap tersedia sebagai saringan lokal Arsip SK. */
+    const cur = state.skTahunDiinisialisasi ? selT.value : String(state.tahunTerpilih);
+    const tahunOpsi = Array.from(new Set(daftarTahunPilihan().concat(Object.keys(perTahun).map(Number))))
+      .sort((a, b) => b - a);
+    selT.innerHTML = '<option value="">Semua tahun</option>' + tahunOpsi
+      .map(th => '<option value="' + th + '">' + esc(labelTahun(th)) +
+        (perTahun[th] != null ? " — " + perTahun[th].toLocaleString("id-ID") + " SK" : "") + "</option>").join("");
+    selT.value = tahunOpsi.map(String).includes(cur) || cur === "" ? cur : String(state.tahunTerpilih);
+    state.skTahunDiinisialisasi = true;
+  }
   if (selB) { const cur = selB.value;
-    selB.innerHTML = '<option value="">Semua bulan</option>' + Object.keys(perBulan).sort().reverse()
+    const tahunSk = selT ? selT.value : "";
+    const bulanOpsi = Object.keys(perBulan).filter(ym => !tahunSk || ym.slice(0, 4) === tahunSk).sort().reverse();
+    selB.innerHTML = '<option value="">Semua bulan' + (tahunSk ? " " + tahunSk : "") + "</option>" + bulanOpsi
       .map(ym => '<option value="' + ym + '">' + namaBulanYm(ym) + " — " + perBulan[ym].toLocaleString("id-ID") + " SK</option>").join("");
-    selB.value = cur; }
-  if (selT) { const cur = selT.value;
-    selT.innerHTML = '<option value="">Semua tahun</option>' + Object.keys(perTahun).sort().reverse()
-      .map(th => '<option value="' + th + '">' + th + " — " + perTahun[th].toLocaleString("id-ID") + " SK</option>").join("");
-    selT.value = cur; }
+    selB.value = bulanOpsi.includes(cur) ? cur : ""; }
   if (selK) { const cur = selK.value;
     const kats = Array.from(new Set(rows.map(r => r.kategori).filter(Boolean).concat(KATEGORI_SK)));
     selK.innerHTML = '<option value="">Semua kategori</option>' + kats.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("");
@@ -548,11 +884,16 @@ function isiDropdownSk(rows) {
 }
 function renderGaleri() {
   const el = $("#galeriGrid"); if (!el) return;
-  const bulanAktif = ($("#riwayatBulan") && $("#riwayatBulan").value) || bulanIni();
-  const daftar = daftarBulanTerakhir(12).map(ym => ({ ym: ym, nama: namaBulanYm(ym) }));
+  const bulanAktif = ($("#riwayatBulan") && $("#riwayatBulan").value) || bulanBawaanTahun(state.tahunTerpilih);
+  /* Galeri = bulan-bulan dalam tahun terpilih (arsip tahun lalu utuh). */
+  const daftar = bulanDalamTahun(state.tahunTerpilih).map(ym => ({ ym: ym, nama: namaBulanYm(ym) }));
   const tampil = state.galeriSemua ? daftar : daftar.slice(0, 6);
   const top = $("#galeriToggleTop");
-  if (top) { top.textContent = state.galeriSemua ? "Tampilkan sedikit" : "Lihat semua"; top.onclick = () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); }; }
+  if (top) {
+    top.hidden = daftar.length <= 6;
+    top.textContent = state.galeriSemua ? "Tampilkan sedikit" : "Lihat semua " + daftar.length + " bulan";
+    top.onclick = () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); };
+  }
   const totalOf = ym => { const r = state.ringkasanBulan[ym] || {};
     return (r.masuk != null && r.keluar != null && r.distribusi != null) ? r.masuk + r.keluar + r.distribusi : null; };
   const maks = Math.max(1, ...tampil.map(b => totalOf(b.ym) || 0));
@@ -732,28 +1073,34 @@ function renderAgendaSemua() {
   renderCalendar();
 }
 /* Cache data publik di peramban: tampil seketika dari cache terakhir,
-   lalu perbarui diam-diam dari server (stale-while-revalidate). */
-function bacaCachePublik(bulan, bulanDist) {
+   lalu perbarui diam-diam dari server (stale-while-revalidate).
+   Cache dibedakan per tahun/bulan agar arsip tahun lalu tidak tertukar. */
+function bacaCachePublik(tahun, bulan, bulanDist) {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_PUBLIK_KEY) || "null");
-    return c && c.bulan === bulan && c.bulanDist === bulanDist ? c.data : null;
+    return c && c.tahun === tahun && c.bulan === bulan && c.bulanDist === bulanDist ? c.data : null;
   } catch (e) { return null; }
 }
-function simpanCachePublik(bulan, bulanDist, data) {
-  try { localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data })); } catch (e) { /* kuota penuh: abaikan */ }
+function simpanCachePublik(tahun, bulan, bulanDist, data) {
+  try { localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ tahun: tahun, bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data })); } catch (e) { /* kuota penuh: abaikan */ }
 }
 function skeletonPublik() {
   const skel = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="muted small">Memuat data terbaru…</p>';
   ["riwayatList", "distribusiPublikList", "skList"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = skel; });
   $("#pengumumanList").innerHTML = skel;
   $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
+  const rk = $("#rekapTahunanIsi"); if (rk) rk.innerHTML = skel;
 }
-function terapkanPublik(data, bulan, bulanDist) {
+function terapkanPublik(data, bulan, bulanDist, tahun) {
   bulanDist = bulanDist || bulan;
+  tahun = tahunDariNilai(tahun) || state.tahunTerpilih;
   state.publik = data; state.publikBulan = bulan;
+  serapDataTahun(data);
   serapRingkasanBackend(data.ringkasanBulan);
+  (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
   catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, bulanDist === bulan ? (data.distribusi || []).length : null);
   if (bulanDist !== bulan) catatRingkasan(bulanDist, null, null, (data.distribusi || []).length);
+  isiPemilihTahun();
   isiDropdownBulan();
   const peng = data.pengaturan || {};
   const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan");
@@ -764,7 +1111,8 @@ function terapkanPublik(data, bulan, bulanDist) {
   const subBackend = String(peng.subjudul || "").trim();
   $("#heroSubjudul").textContent = (subBackend && subBackend !== "Manajemen Tata Persuratan UIN Ar-Raniry Banda Aceh")
     ? subBackend : (CFG.SUBJUDUL || subBackend);
-  $("#heroStats").innerHTML = statCards(data.statistik);
+  /* Statistik hero = tahun terpilih (bukan total semua tahun). */
+  renderStatistikTahun();
   isiDropdownSk(data.arsipSk || []);
   const s = data.sinkronisasi || {};
   const bagian = [["Surat", s.surat], ["Distribusi", s.distribusi], ["Arsip SK", s.sk]]
@@ -780,41 +1128,59 @@ function terapkanPublik(data, bulan, bulanDist) {
   const nMasuk = (data.suratMasuk || []).length, nKeluar = (data.suratKeluar || []).length, nDist = (data.distribusi || []).length;
   $("#tabMasukN").textContent = "(" + nMasuk.toLocaleString("id-ID") + ")";
   $("#tabKeluarN").textContent = "(" + nKeluar.toLocaleString("id-ID") + ")";
-  $("#skRingkasan").textContent = "Semua SK · " + (data.arsipSk || []).length.toLocaleString("id-ID") + " SK terarsip · terbaru lebih dulu";
-  $("#bulanIniInfo").textContent = bulan === bulanIni()
-    ? "Bulan ini (" + namaBulan + "): " + nMasuk.toLocaleString("id-ID") + " masuk · " + nKeluar.toLocaleString("id-ID") + " keluar · " + nDist.toLocaleString("id-ID") + " distribusi." : "";
-  const st = data.statistik || {};
-  $("#arsipTercatat").innerHTML = "<strong>Arsip tercatat</strong><br>" +
-    [st.suratMasuk, st.suratKeluar, st.distribusi].map((v, i) => (v == null ? "—" : Number(v).toLocaleString("id-ID")) + " " + ["surat masuk", "surat keluar", "distribusi"][i]).join(" · ") +
-    " · " + (data.arsipSk || []).length.toLocaleString("id-ID") + " arsip SK · " + (data.pengumuman || []).length.toLocaleString("id-ID") + " pengumuman aktif";
-  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri();
+  $("#bulanIniInfo").textContent = (bulan === bulanIni() ? "Bulan ini (" + namaBulan + "): "
+    : tahun === tahunBerjalan() ? namaBulan + ": "
+    : "Arsip " + namaBulan + ": ") +
+    nMasuk.toLocaleString("id-ID") + " masuk · " + nKeluar.toLocaleString("id-ID") + " keluar · " +
+    nDist.toLocaleString("id-ID") + " distribusi.";
+  const rk = hitungRekapTahun(tahun), tot = state.statistikTotal;
+  $("#arsipTercatat").innerHTML = "<strong>Arsip tercatat tahun " + tahun + "</strong> (" + statusTahun(tahun) + ")<br>" +
+    [rk.total.masuk, rk.total.keluar, rk.total.distribusi, rk.total.sk]
+      .map((v, i) => angkaAtauStrip(v) + " " + ["surat masuk", "surat keluar", "distribusi", "arsip SK"][i]).join(" · ") +
+    (tot ? "<br>Total semua tahun: " +
+      [tot.suratMasuk, tot.suratKeluar, tot.distribusi, tot.sk]
+        .map((v, i) => angkaAtauStrip(v == null ? null : Number(v)) + " " + ["surat masuk", "surat keluar", "distribusi", "arsip SK"][i]).join(" · ")
+      : "") +
+    " · " + (data.pengumuman || []).length.toLocaleString("id-ID") + " pengumuman aktif";
+  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri(); renderRekapPublik();
 }
 async function loadPublik(opsi) {
   const senyap = !!(opsi && opsi.senyap);
-  if (state.memuatPublik) return;
-  const bulan = $("#riwayatBulan").value || bulanIni();
-  const bulanDist = $("#distribusiBulan").value || bulan;
+  if (state.memuatPublik) { state.muatPublikBerikut = true; return; }
+  const tahun = state.tahunTerpilih;
+  const bulanValid = v => v && v.slice(0, 4) === String(tahun) ? v : bulanBawaanTahun(tahun);
+  const bulan = bulanValid($("#riwayatBulan").value);
+  const bulanDist = bulanValid($("#distribusiBulan").value || bulan);
   if (!state.publik || state.publikBulan !== bulan) {
-    const cache = bacaCachePublik(bulan, bulanDist);
-    if (cache) terapkanPublik(cache, bulan, bulanDist);
+    const cache = bacaCachePublik(tahun, bulan, bulanDist);
+    if (cache) terapkanPublik(cache, bulan, bulanDist, tahun);
     else if (!senyap) skeletonPublik();
   }
   state.memuatPublik = true;
   const syncEl = $("#syncInfo"), syncAwal = syncEl.textContent;
   if (state.publik && !DEMO) syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "") + " · memperbarui…";
   try {
-    const janji = [api("publicData", { bulan: bulan })];
-    if (bulanDist !== bulan) janji.push(api("publicData", { bulan: bulanDist }));
+    /* Kontrak: publicData {tahun, bulan, bulanDistribusi}. Backend lama
+       mengabaikan tahun/bulanDistribusi dan tetap mengembalikan bulan
+       terpilih; distribusi bulan berbeda diminta terpisah bila perlu. */
+    const janji = [api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulanDist })];
+    if (bulanDist !== bulan) janji.push(api("publicData", { tahun: tahun, bulan: bulanDist, bulanDistribusi: bulanDist }));
     const hasil = await Promise.all(janji);
     const data = hasil[0];
     if (hasil[1]) data.distribusi = hasil[1].distribusi || [];
-    const sig = JSON.stringify([data.statistik, (data.suratMasuk || []).length, (data.suratKeluar || []).length,
+    const sig = JSON.stringify([tahun, bulan, bulanDist, data.statistik, data.statistikTotal, data.daftarTahun,
+      data.rekapTahunan, data.ringkasanBulan,
+      (data.suratMasuk || []).length, (data.suratKeluar || []).length,
       (data.distribusi || []).length, (data.arsipSk || []).length, data.sinkronisasi,
       (data.suratMasuk || [])[0], (data.distribusi || [])[0], (data.arsipSk || [])[0], data.pengumuman]);
-    simpanCachePublik(bulan, bulanDist, data);
-    if (sig !== state.publikSig || state.publikBulan !== bulan || !state.publik) {
+    simpanCachePublik(tahun, bulan, bulanDist, data);
+    if (tahun !== state.tahunTerpilih) {
+      /* Pengguna mengganti tahun saat permintaan berjalan: jangan timpa
+         pilihan barunya; muatan berikutnya akan mengambil tahun baru. */
+      state.muatPublikBerikut = true;
+    } else if (sig !== state.publikSig || state.publikBulan !== bulan || !state.publik) {
       state.publikSig = sig;
-      terapkanPublik(data, bulan, bulanDist);
+      terapkanPublik(data, bulan, bulanDist, tahun);
     } else {
       syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "");
     }
@@ -825,9 +1191,13 @@ async function loadPublik(opsi) {
       $("#pengumumanList").innerHTML = '<p class="muted">Gagal memuat data: ' + esc(e.message) + "</p>";
     }
   } finally { state.memuatPublik = false; }
-  if (state.publik && !state.ringkasanDariBackend) {
-    /* Lengkapi jumlah bulan lain saat peramban senggang agar landing
-       tidak melambat (backend baru mengirim ringkasanBulan sekaligus). */
+  if (state.muatPublikBerikut) {
+    state.muatPublikBerikut = false;
+    if (!$("#landing").hidden) { loadPublik({ senyap: true }); return; }
+  }
+  if (state.publik && !state.ringkasanCakupanTahun[String(state.tahunTerpilih)]) {
+    /* Lengkapi jumlah bulan lain tahun terpilih saat peramban senggang
+       agar landing tidak melambat (backend baru mengirim sekaligus). */
     const jalan = () => lengkapiRingkasanBulan();
     if (window.requestIdleCallback) requestIdleCallback(jalan, { timeout: 1500 });
     else setTimeout(jalan, 600);
@@ -937,6 +1307,7 @@ const VIEWS = [
   ["distribusi", "Buat Distribusi", "distribusi", "distribusi"],
   ["arsip-distribusi", "Arsip Distribusi", "agenda", "distribusi"],
   ["sk", "Arsip SK", "sk", "arsip_sk"],
+  ["rekap-tahunan", "Rekap Tahunan", "ringkasan", null],
   ["pengumuman", "Pengumuman", "pengumuman", "pengumuman"],
   ["penerima", "Data Penerima", "penerima", "penerima"],
   ["pengaturan", "Pengaturan", "pengaturan", "pengaturan"]
@@ -952,7 +1323,7 @@ function showLanding() {
   loadPublik(); window.scrollTo(0, 0);
 }
 function renderDashNav() {
-  const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
+  const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
   const byId = {}; VIEWS.forEach(v => byId[v[0]] = v);
   const tombol = v => '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
     "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>";
@@ -962,7 +1333,7 @@ function renderDashNav() {
   $$("#dashNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
   /* Ponsel: nav bawah 5 item + sheet Lainnya bergrup Arsip/Kelola/Akun. */
   const bawah = [["ringkasan", "Ringkasan"], ["masuk", "Masuk"], ["keluar", "Keluar"], ["distribusi", "Distribusi"]];
-  const diLainnya = ["arsip-distribusi", "sk", "pengumuman", "penerima", "pengaturan"].includes(state.dashView);
+  const diLainnya = ["arsip-distribusi", "sk", "rekap-tahunan", "pengumuman", "penerima", "pengaturan"].includes(state.dashView);
   const bottom = $("#dashBottomNav");
   if (bottom) {
     bottom.innerHTML = bawah.map(([id, label]) => { const v = byId[id]; return (
@@ -972,7 +1343,7 @@ function renderDashNav() {
     const btnLain = $("#btnDashLainnya");
     if (btnLain) btnLain.addEventListener("click", bukaSheetLainnya);
   }
-  const sheetGrup = [["Arsip", ["arsip-distribusi", "sk"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
+  const sheetGrup = [["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan"]], ["Kelola", ["pengumuman", "penerima", "pengaturan"]]];
   const sheetBody = $("#dashSheetBody");
   if (sheetBody) {
     sheetBody.innerHTML = sheetGrup.map(g =>
@@ -1000,10 +1371,33 @@ function labeliTabelDashboard(root) {
     });
   });
 }
-async function fetchList(collection, cari, bulan) {
-  const data = await api("list", { collection: collection, cari: cari || "", bulan: bulan || "", limit: 500 });
+/* Kontrak: list {collection, cari, bulan, tahun, limit}; tahun kosong =
+   semua tahun. Backend lama mengabaikan tahun, karena itu arsip dashboard
+   juga menyaring tahun di sisi frontend menurut tanggal data. */
+async function fetchList(collection, cari, bulan, tahun, limit) {
+  const data = await api("list", { collection: collection, cari: cari || "", bulan: bulan || "",
+    tahun: tahun ? Number(tahun) : "", limit: limit || 500 });
   state.cache[collection] = data.rows || [];
   return state.cache[collection];
+}
+function tahunBaris(r, col) {
+  const df = DATE_FIELD[col];
+  return String((df && r[df]) || r.tanggalSurat || r.tanggal || "").slice(0, 4);
+}
+/* Pemilih tahun arsip dashboard: mengubahnya menyinkronkan tahun global
+   (landing ikut tahun itu) tanpa memuat ulang landing dari dashboard. */
+function kontrolTahunArsipHtml(id, denganSemua) {
+  return '<label>Tahun<select id="' + id + '" aria-label="Pilih tahun arsip">' +
+    opsiTahunHtml(state.tahunTerpilih, !!denganSemua) + "</select></label>";
+}
+function terapkanTahunDariDashboard(th) {
+  th = tahunDariNilai(th);
+  if (!th) return;
+  state.tahunTerpilih = th;
+  state.halaman = { riwayat: 1, distribusi: 1, sk: 1 };
+  isiPemilihTahun();
+  sinkronBulanLanding();
+  if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
 }
 function options(list, selected, placeholder) {
   return (placeholder ? '<option value="">' + esc(placeholder) + "</option>" : "") +
@@ -1027,6 +1421,7 @@ async function renderDashView(view) {
     else if (view === "distribusi") await viewDistribusi(main);
     else if (view === "arsip-distribusi") await viewArsipDistribusi(main);
     else if (view === "sk") await viewSk(main);
+    else if (view === "rekap-tahunan") await viewRekapTahunan(main);
     else if (view === "pengumuman") await viewPengumuman(main);
     else if (view === "penerima") await viewPenerima(main);
     else if (view === "pengaturan") await viewPengaturan(main);
@@ -1037,22 +1432,63 @@ async function renderDashView(view) {
   }
 }
 async function viewRingkasan(main) {
-  const data = await api("publicData", { bulan: bulanIni() });
-  const s = data.statistik || {};
+  const tahun = state.tahunTerpilih;
+  const bulan = bulanBawaanTahun(tahun);
+  const data = await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
+  state.publik = state.publik || data;
+  serapDataTahun(data);
+  serapRingkasanBackend(data.ringkasanBulan);
+  (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
+  catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
+  if (!state.ringkasanCakupanTahun[String(tahun)]) await lengkapiRingkasanBulan();
+  const rk = hitungRekapTahun(tahun);
   main.innerHTML =
-    '<section class="card"><h2 class="section-title">Ringkasan</h2>' +
-    '<p class="muted">Masuk sebagai <strong>' + esc(state.namaRole || ROLES[state.role] || "") + "</strong>" + (DEMO ? " (Mode Demo)" : "") + ".</p>" +
-    '<div class="stats">' + statCards(s) + "</div>" +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Ringkasan — ' + tahun +
+    ' <span class="badge beige">' + esc(statusTahun(tahun)) + "</span></h2>" +
+    '<div class="controls"><label>Tahun arsip<select data-tahun-select aria-label="Pilih tahun arsip"></select></label></div></div>' +
+    '<p class="muted">Masuk sebagai <strong>' + esc(state.namaRole || ROLES[state.role] || "") + "</strong>" + (DEMO ? " (Mode Demo)" : "") +
+    ". Statistik di bawah adalah tahun terpilih; ganti tahun untuk membuka arsip tahun sebelumnya.</p>" +
+    '<div class="stats rekap-stats">' +
+    [["Surat Masuk", rk.total.masuk], ["Surat Keluar", rk.total.keluar], ["Distribusi", rk.total.distribusi], ["Arsip SK", rk.total.sk]]
+      .map(k => '<div class="stat"><b>' + angkaAtauStrip(k[1]) + "</b><span>" + k[0] + " " + tahun + "</span></div>").join("") +
+    "</div>" +
     '<div class="form-actions">' +
     '<button class="btn btn-green" data-go="masuk">Input Surat Masuk</button>' +
     '<button class="btn btn-green" data-go="keluar">Input Surat Keluar</button>' +
     '<button class="btn btn-green" data-go="distribusi">Buat Distribusi</button>' +
+    '<button class="btn btn-outline" data-go="rekap-tahunan">Rekap Tahunan ' + tahun + "</button>" +
     '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
     '<section class="card"><h2 class="section-title">Pengumuman Aktif</h2><div class="stack">' +
     ((data.pengumuman || []).length
       ? data.pengumuman.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
       : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
+  isiPemilihTahun();
   $$("[data-go]", main).forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.go)));
+}
+/* Rekap Tahunan admin: sama seperti landing, untuk tahun terpilih,
+   dengan cetak laporan dan unduh CSV. */
+async function viewRekapTahunan(main) {
+  const tahun = state.tahunTerpilih;
+  const bulan = bulanBawaanTahun(tahun);
+  const data = await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
+  if (!state.publik || !Array.isArray(state.publik.arsipSk)) state.publik = data;
+  serapDataTahun(data);
+  serapRingkasanBackend(data.ringkasanBulan);
+  (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
+  catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
+  if (!state.ringkasanCakupanTahun[String(tahun)]) await lengkapiRingkasanBulan();
+  main.innerHTML =
+    '<section class="card"><div class="section-head"><h2 class="section-title">Rekap Tahunan — ' + tahun +
+    ' <span class="badge beige">' + esc(statusTahun(tahun)) + "</span></h2>" +
+    '<div class="controls"><label>Tahun rekap<select data-tahun-select aria-label="Pilih tahun rekap"></select></label>' +
+    '<button class="btn btn-outline btn-sm" type="button" id="dashCetakRekap">Cetak Rekap</button>' +
+    '<button class="btn btn-primary btn-sm" type="button" id="dashUnduhRekap">Unduh CSV</button></div></div>' +
+    '<p class="muted small">Ringkasan arsip satu tahun penuh beserta rincian 12 bulannya. Arsip tahun sebelumnya tetap dapat dibuka, dicetak, dan diunduh; data tidak dihapus atau dipindah.</p>' +
+    '<div id="dashRekapIsi">' + htmlRekapTahun(tahun) + "</div></section>";
+  isiPemilihTahun();
+  pasangTombolRekap(main);
+  $("#dashCetakRekap").addEventListener("click", () => cetakRekapTahun(state.tahunTerpilih));
+  $("#dashUnduhRekap").addEventListener("click", () => unduhRekapCsv(state.tahunTerpilih));
 }
 /* Cetak: bukti tanda terima & laporan */
 function buktiHtml(jenis, r, labelRangkap) {
@@ -1098,7 +1534,7 @@ function confirmDelete(label, onYes) {
 async function viewSurat(main, col) {
   const masuk = col === "surat_masuk";
   const judul = masuk ? "Surat Masuk" : "Surat Keluar";
-  const rows = await fetchList(col);
+  const rows = await fetchList(col, "", "", state.tahunTerpilih, 5000);
   const edit = rows.find(r => r.id === state.editId[col]) || {};
   const editable = canEdit(col);
   const pengirimManual = edit.pengirim && !FAKULTAS.concat(UNIT).includes(edit.pengirim);
@@ -1128,18 +1564,26 @@ async function viewSurat(main, col) {
     '<div class="form-actions"><button class="btn btn-primary" type="submit">' + (edit.id ? "Simpan Perubahan" : "Simpan " + judul) + "</button>" +
     (edit.id ? '<button class="btn btn-outline" type="button" id="batalEdit">Batal edit</button>' : "") + "</div></form></section>";
   main.innerHTML = readOnlyNotice(col) + form +
-    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip ' + judul + '</h2>' +
-    '<div class="controls"><label>Bulan<input type="month" id="arsipBulan"></label>' +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip ' + judul +
+    ' <span class="badge beige" id="arsipTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
+    '<div class="controls">' + kontrolTahunArsipHtml("arsipTahun") +
+    '<label>Bulan (opsional)<input type="month" id="arsipBulan" min="' + state.tahunTerpilih + '-01" max="' + state.tahunTerpilih + '-12"></label>' +
     '<label class="grow">Cari<input type="search" id="arsipCari" placeholder="Nomor, perihal…"></label>' +
     '<button class="btn btn-outline btn-sm" id="btnLaporan" type="button">Cetak Laporan</button></div></div>' +
+    '<p class="muted small" id="arsipInfo"></p>' +
     '<div id="arsipList" class="table-wrap"></div></section>';
 
   const renderList = () => {
+    const tahun = $("#arsipTahun").value || String(state.tahunTerpilih);
     const bulan = $("#arsipBulan").value, cari = ($("#arsipCari").value || "").toLowerCase();
     let list = (state.cache[col] || []).filter(r =>
+      tahunBaris(r, col) === tahun &&
       (!bulan || String((masuk ? r.tanggalTerima : r.tanggalSurat) || "").slice(0, 7) === bulan) &&
       (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
-    if (!list.length) { $("#arsipList").innerHTML = '<div class="empty">Tidak ada data.</div>'; return; }
+    const info = $("#arsipInfo");
+    if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " " + judul.toLowerCase() +
+      " tahun " + tahun + (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · terbaru lebih dulu.";
+    if (!list.length) { $("#arsipList").innerHTML = '<div class="empty">Tidak ada data tahun ' + esc(tahun) + '.</div>'; $("#btnLaporan").onclick = null; return; }
     $("#arsipList").innerHTML = "<table><thead><tr><th>Tanggal</th><th>Nomor</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Perihal</th><th>Sifat</th><th>Status</th><th>Aksi</th></tr></thead><tbody>" +
       list.map(r => "<tr><td>" + tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(masuk ? r.pengirim : r.tujuan) + "</td><td>" + esc(r.perihal) +
         (r.lampiranUrl ? ' <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "") + "</td><td>" +
@@ -1156,10 +1600,21 @@ async function viewSurat(main, col) {
         catch (e) { toast(e.message, true); }
       });
     }));
-    $("#btnLaporan").onclick = () => printLaporan("Laporan Arsip " + judul,
+    $("#btnLaporan").onclick = () => printLaporan("Laporan Arsip " + judul + " Tahun " + tahun + (bulan ? " — " + namaBulanYm(bulan) : ""),
       ["Tanggal", "Nomor Surat", masuk ? "Pengirim" : "Tujuan", "Perihal", "Sifat", "Status"],
       list.map(r => [tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat), r.nomorSurat, masuk ? r.pengirim : r.tujuan, r.perihal, r.sifat, r.status]));
   };
+  $("#arsipTahun").addEventListener("change", async e => {
+    terapkanTahunDariDashboard(e.target.value);
+    const th = state.tahunTerpilih;
+    const badge = $("#arsipTahunBadge");
+    if (badge) badge.textContent = th + " · " + statusTahun(th);
+    const inpBulan = $("#arsipBulan");
+    inpBulan.value = ""; inpBulan.min = th + "-01"; inpBulan.max = th + "-12";
+    $("#arsipList").innerHTML = '<div class="empty">Memuat arsip ' + th + '…</div>';
+    try { await fetchList(col, "", "", th, 5000); } catch (err) { toast(err.message, true); }
+    renderList();
+  });
   $("#arsipBulan").addEventListener("change", renderList);
   $("#arsipCari").addEventListener("input", renderList);
   renderList();
@@ -1309,19 +1764,26 @@ async function viewDistribusi(main) {
 }
 async function viewArsipDistribusi(main) {
   const editable = canEdit("distribusi");
-  await fetchList("distribusi");
+  await fetchList("distribusi", "", "", state.tahunTerpilih, 5000);
   main.innerHTML = readOnlyNotice("distribusi") +
-    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip Distribusi</h2>' +
-    '<div class="controls"><label>Bulan<input type="month" id="adBulan"></label>' +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip Distribusi ' +
+    '<span class="badge beige" id="adTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
+    '<div class="controls">' + kontrolTahunArsipHtml("adTahun") +
+    '<label>Bulan (opsional)<input type="month" id="adBulan" min="' + state.tahunTerpilih + '-01" max="' + state.tahunTerpilih + '-12"></label>' +
     '<label class="grow">Cari<input type="search" id="adCari" placeholder="Surat, penerima, instansi…"></label>' +
     '<button class="btn btn-outline btn-sm" id="adLaporan" type="button">Cetak Laporan</button>' +
     (editable ? '<button class="btn btn-green btn-sm" id="adBaru" type="button">Buat Distribusi</button>' : "") +
-    '</div></div><div id="adList" class="table-wrap"></div></section>';
+    '</div></div><p class="muted small" id="adInfo"></p><div id="adList" class="table-wrap"></div></section>';
   const render = () => {
+    const tahun = $("#adTahun").value || String(state.tahunTerpilih);
     const bulan = $("#adBulan").value, cari = ($("#adCari").value || "").toLowerCase();
     const list = (state.cache.distribusi || []).filter(r =>
+      tahunBaris(r, "distribusi") === tahun &&
       (!bulan || String(r.tanggal || "").slice(0, 7) === bulan) &&
       (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
+    const info = $("#adInfo");
+    if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " distribusi tahun " + tahun +
+      (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · terbaru lebih dulu.";
     $("#adList").innerHTML = list.length
       ? "<table><thead><tr><th>Tgl</th><th>Surat</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
         list.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td><strong>" + esc(r.judulSurat || "") + "</strong><br><span class='muted small'>" + esc(r.nomorSurat || "") + "</span>" +
@@ -1331,7 +1793,7 @@ async function viewArsipDistribusi(main) {
             ? '<select data-status="' + esc(r.id) + '" aria-label="Status distribusi">' + options(STATUS_DISTRIBUSI, r.status || "Menunggu") + "</select>"
             : badgeStatus(r.status)) + "</td>" +
           (editable ? '<td><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></td>' : "") + "</tr>").join("") + "</tbody></table>"
-      : '<div class="empty">Tidak ada data distribusi.</div>';
+      : '<div class="empty">Tidak ada data distribusi tahun ' + esc(tahun) + '.</div>';
     $$("#adList [data-status]").forEach(sel => sel.addEventListener("change", async () => {
       const r = list.find(x => x.id === sel.dataset.status);
       try { await api("save", { collection: "distribusi", record: Object.assign({}, r, { status: sel.value }) }); r.status = sel.value; toast("Status diperbarui."); }
@@ -1342,10 +1804,21 @@ async function viewArsipDistribusi(main) {
         try { await api("delete", { collection: "distribusi", id: b.dataset.del }); toast("Data dihapus."); renderDashView("arsip-distribusi"); }
         catch (e) { toast(e.message, true); }
       })));
-    $("#adLaporan").onclick = () => printLaporan("Laporan Arsip Distribusi Surat",
+    $("#adLaporan").onclick = () => printLaporan("Laporan Arsip Distribusi Surat Tahun " + tahun + (bulan ? " — " + namaBulanYm(bulan) : ""),
       ["Tanggal", "Nomor Surat", "Judul Surat", "Penerima", "Instansi", "Petugas", "Status"],
       list.map(r => [tglSingkat(r.tanggal), r.nomorSurat, r.judulSurat, r.namaPenerima, r.instansiPenerima, r.petugasPengirim, r.status]));
   };
+  $("#adTahun").addEventListener("change", async e => {
+    terapkanTahunDariDashboard(e.target.value);
+    const th = state.tahunTerpilih;
+    const badge = $("#adTahunBadge");
+    if (badge) badge.textContent = th + " · " + statusTahun(th);
+    const inpBulan = $("#adBulan");
+    inpBulan.value = ""; inpBulan.min = th + "-01"; inpBulan.max = th + "-12";
+    $("#adList").innerHTML = '<div class="empty">Memuat arsip ' + th + '…</div>';
+    try { await fetchList("distribusi", "", "", th, 5000); } catch (err) { toast(err.message, true); }
+    render();
+  });
   $("#adBulan").addEventListener("change", render);
   $("#adCari").addEventListener("input", render);
   const baru = $("#adBaru"); if (baru) baru.addEventListener("click", () => renderDashView("distribusi"));
@@ -1355,7 +1828,7 @@ async function viewArsipDistribusi(main) {
 /* Arsip SK */
 async function viewSk(main) {
   const col = "arsip_sk", editable = canEdit(col);
-  const rows = await fetchList(col);
+  const rows = await fetchList(col, "", "", state.tahunTerpilih, 5000);
   const edit = rows.find(r => r.id === state.editId[col]) || {};
   main.innerHTML = readOnlyNotice(col) +
     (editable
@@ -1373,31 +1846,47 @@ async function viewSk(main) {
         (CFG.LINK_DRIVE_SK ? '<a class="btn btn-outline" href="' + esc(CFG.LINK_DRIVE_SK) + '" target="_blank" rel="noopener">Folder Drive SK</a>' : "") +
         "</div></form></section>"
       : "") +
-    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip SK</h2>' +
-    '<div class="controls"><label class="grow">Cari<input type="search" id="dskCari" placeholder="Nomor atau judul…"></label>' +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Arsip SK ' +
+    '<span class="badge beige" id="dskTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
+    '<div class="controls">' + kontrolTahunArsipHtml("dskTahun", true) +
+    '<label class="grow">Cari<input type="search" id="dskCari" placeholder="Nomor atau judul…"></label>' +
     '<label>Kategori<select id="dskKat"><option value="">Semua</option>' + KATEGORI_SK.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("") + "</select></label>" +
     '<button class="btn btn-outline btn-sm" id="dskLaporan" type="button">Cetak Laporan</button></div></div>' +
-    '<div id="dskList" class="table-wrap"></div></section>';
+    '<p class="muted small" id="dskInfo"></p><div id="dskList" class="table-wrap"></div></section>';
   const render = () => {
+    const tahun = $("#dskTahun").value;
     const cari = ($("#dskCari").value || "").toLowerCase(), kat = $("#dskKat").value;
     const list = (state.cache[col] || []).filter(r =>
+      (!tahun || tahunBaris(r, col) === tahun) &&
       (!kat || r.kategori === kat) && (!cari || (r.nomorSk + " " + r.judul).toLowerCase().includes(cari)));
+    const info = $("#dskInfo");
+    if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " SK " +
+      (tahun ? "tahun " + tahun : "semua tahun") + " · terbaru lebih dulu.";
     $("#dskList").innerHTML = list.length
       ? "<table><thead><tr><th>Tgl SK</th><th>Nomor SK</th><th>Judul</th><th>Kategori</th><th>Berkas</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
         list.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td>" + esc(r.nomorSk) + "</td><td>" + esc(r.judul) + "</td><td>" + esc(r.kategori || "-") + "</td><td>" +
           (r.pdfUrl ? '<a class="btn btn-outline btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Buka PDF</a>' : "—") + "</td>" +
           (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") + "</tr>").join("") + "</tbody></table>"
-      : '<div class="empty">Tidak ada arsip SK.</div>';
+      : '<div class="empty">Tidak ada arsip SK' + (tahun ? " tahun " + esc(tahun) : "") + '.</div>';
     $$("#dskList [data-edit]").forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("sk"); }));
     $$("#dskList [data-del]").forEach(b => b.addEventListener("click", () =>
       confirmDelete("SK " + ((list.find(x => x.id === b.dataset.del) || {}).nomorSk || ""), async () => {
         try { await api("delete", { collection: col, id: b.dataset.del }); toast("SK dihapus."); renderDashView("sk"); }
         catch (e) { toast(e.message, true); }
       })));
-    $("#dskLaporan").onclick = () => printLaporan("Laporan Arsip Surat Keputusan",
+    $("#dskLaporan").onclick = () => printLaporan("Laporan Arsip Surat Keputusan" + (tahun ? " Tahun " + tahun : " Semua Tahun"),
       ["Tanggal SK", "Nomor SK", "Judul", "Kategori"],
       list.map(r => [tglSingkat(r.tanggalSk), r.nomorSk, r.judul, r.kategori]));
   };
+  $("#dskTahun").addEventListener("change", async e => {
+    const th = e.target.value;
+    if (th) terapkanTahunDariDashboard(th);
+    const badge = $("#dskTahunBadge");
+    if (badge) badge.textContent = th ? th + " · " + statusTahun(th) : "semua tahun";
+    $("#dskList").innerHTML = '<div class="empty">Memuat arsip SK…</div>';
+    try { await fetchList(col, "", "", th, 5000); } catch (err) { toast(err.message, true); }
+    render();
+  });
   $("#dskCari").addEventListener("input", render);
   $("#dskKat").addEventListener("change", render);
   render();
@@ -1556,10 +2045,29 @@ function init() {
   $("#heroJudul").textContent = CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan";
   $("#heroSubjudul").textContent = CFG.SUBJUDUL || "";
   const linkAgenda = $("#linkAgenda"); if (linkAgenda) linkAgenda.href = CFG.LINK_AGENDA || "https://agendaumum07.vercel.app/";
+  /* Bawaan: tahun berjalan menurut tanggal hari ini (otomatis berganti
+     1 Januari), bulan berjalan di dalamnya. */
+  isiPemilihTahun();
   isiDropdownBulan();
-  $("#riwayatBulan").value = bulanIni();
-  $("#distribusiBulan").value = bulanIni();
-  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols();
+  $("#riwayatBulan").value = bulanBawaanTahun(state.tahunTerpilih);
+  $("#distribusiBulan").value = bulanBawaanTahun(state.tahunTerpilih);
+  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols(); renderStatistikTahun(); renderRekapPublik();
+  /* Pemilih tahun global (hero, Rekap Tahunan, dashboard Ringkasan/Rekap):
+     satu pilihan berlaku untuk statistik, galeri, riwayat, distribusi,
+     SK, dan rekap. Di dashboard, tampilan aktif dimuat ulang. */
+  document.addEventListener("change", e => {
+    const sel = e.target.closest ? e.target.closest("[data-tahun-select]") : null;
+    if (!sel) return;
+    if (!$("#dashboard").hidden) {
+      gantiTahun(sel.value, { tanpaMuat: true });
+      renderDashView(state.dashView || "ringkasan");
+    } else {
+      gantiTahun(sel.value);
+    }
+  });
+  const btnCetakRekap = $("#btnCetakRekap"), btnUnduhRekap = $("#btnUnduhRekap");
+  if (btnCetakRekap) btnCetakRekap.addEventListener("click", () => cetakRekapTahun(state.tahunTerpilih));
+  if (btnUnduhRekap) btnUnduhRekap.addEventListener("click", () => unduhRekapCsv(state.tahunTerpilih));
   const ham = $("#btnHamburger"), topNav = $("#topNav");
   if (ham && topNav) {
     ham.addEventListener("click", () => {
@@ -1575,7 +2083,15 @@ function init() {
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });
   $("#riwayatCari").addEventListener("input", () => { state.halaman.riwayat = 1; renderRiwayat(); });
   $("#distribusiCari").addEventListener("input", () => { state.halaman.distribusi = 1; renderDistribusiPublik(); });
-  ["skCari", "skBulan", "skTahun", "skKategori"].forEach(id => $("#" + id).addEventListener("input", () => { state.halaman.sk = 1; renderSkPublik(); }));
+  ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", () => { state.halaman.sk = 1; renderSkPublik(); }));
+  /* Tahun SK adalah saringan lokal Arsip SK (bawaan mengikuti pemilih
+     tahun global; "Semua tahun" hanya melonggarkan seksi ini). */
+  $("#skTahun").addEventListener("change", () => {
+    state.halaman.sk = 1;
+    if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
+    $("#skBulan").value = "";
+    renderSkPublik();
+  });
   $("#calPrev").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() - 1, 1); renderCalendar(); });
   $("#calNext").addEventListener("click", () => { state.calCursor = new Date(state.calCursor.getFullYear(), state.calCursor.getMonth() + 1, 1); renderCalendar(); });
   $("#calToday").addEventListener("click", () => { const n = new Date(); state.calCursor = new Date(n.getFullYear(), n.getMonth(), 1); renderCalendar(); });
