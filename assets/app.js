@@ -405,10 +405,73 @@ function fileToBase64(file) {
     r.readAsDataURL(file);
   });
 }
-async function uploadFile(file, kategori) {
+async function uploadFile(file, kategori, onProgress) {
   const base64 = await fileToBase64(file);
-  return api("uploadFile", { nama: file.name, mime: file.type || "application/octet-stream", base64: base64, kategori: kategori });
+  const payload = { nama: file.name, mime: file.type || "application/octet-stream", base64: base64, kategori: kategori };
+  if (!onProgress || DEMO) return api("uploadFile", payload);
+  /* XMLHttpRequest agar kemajuan unggah terlihat (fetch tidak bisa);
+     batas waktu 2 menit agar tidak menggantung tanpa kepastian. */
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", API_URL, true);
+    xhr.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
+    xhr.timeout = 120000;
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) onProgress(Math.round(e.loaded / e.total * 100));
+    };
+    xhr.onload = () => {
+      let json;
+      try { json = JSON.parse(xhr.responseText); }
+      catch (e) { reject(new Error("Respons server tidak valid (HTTP " + xhr.status + ").")); return; }
+      if (!json || json.ok !== true) { reject(new Error((json && json.error) || "Upload gagal.")); return; }
+      try { localStorage.removeItem(CACHE_PUBLIK_KEY); } catch (e) {}
+      state.publikSig = "";
+      resolve(json.data);
+    };
+    xhr.onerror = () => reject(new Error("Tidak dapat menghubungi server saat upload. Periksa koneksi."));
+    xhr.ontimeout = () => reject(new Error("Upload melewati batas waktu 2 menit. Periksa koneksi lalu coba lagi."));
+    xhr.send(JSON.stringify({ action: "uploadFile", token: state.token || "", payload: payload }));
+  });
 }
+/* Kompres foto hero di browser sebelum kirim: sisi terpanjang maks.
+   1600px, JPEG kualitas 0,82. Foto ponsel beberapa MB menjadi ratusan
+   KB sehingga upload jauh lebih cepat; foto kecil tidak diperbesar dan
+   yang sudah kecil (<=1600px dan <=600KB) dikirim apa adanya. */
+async function kompresFotoHero(file) {
+  const hasil = { file: file, nama: file.name, ukuranAwal: file.size, ukuranAkhir: file.size };
+  try {
+    let bmp = null;
+    if (window.createImageBitmap) { try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; } }
+    let lebar, tinggi, sumber = bmp;
+    if (bmp) { lebar = bmp.width; tinggi = bmp.height; }
+    else {
+      const url = URL.createObjectURL(file);
+      try {
+        sumber = await new Promise((res, rej) => {
+          const img = new Image();
+          img.onload = () => res(img); img.onerror = rej; img.src = url;
+        });
+        lebar = sumber.naturalWidth; tinggi = sumber.naturalHeight;
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    }
+    if (!lebar || !tinggi) return hasil;
+    const skala = Math.min(1, 1600 / Math.max(lebar, tinggi));
+    if (skala === 1 && file.size <= 600 * 1024) return hasil;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(lebar * skala); canvas.height = Math.round(tinggi * skala);
+    canvas.getContext("2d").drawImage(sumber, 0, 0, canvas.width, canvas.height);
+    if (bmp && bmp.close) bmp.close();
+    const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.82));
+    if (!blob || blob.size >= file.size) return hasil;
+    hasil.file = new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    hasil.ukuranAkhir = blob.size;
+    hasil.lebar = canvas.width; hasil.tinggi = canvas.height;
+    return hasil;
+  } catch (e) { return hasil; }
+}
+const formatUkuranSingkat = n => n < 1024 * 1024
+  ? Math.max(1, Math.round(n / 1024)) + " KB"
+  : (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
 
 /* ---------- Landing ---------- */
 const ICONS = {
@@ -2365,9 +2428,10 @@ async function viewFotoHero(main) {
       "foto tampil bergantian di halaman depan dengan animasi push (geser). Bila daftar kosong, foto bawaan Masjid Raya Baiturrahman yang tampil. " +
       "Foto tersimpan di folder Drive pusat.</p>" +
       (pesan ? '<div class="notice warn">' + esc(pesan) + "</div>" : "") +
-      '<div class="stack"><label>Upload foto baru (boleh pilih beberapa sekaligus)' +
+      '<div class="stack"><label>Upload foto baru (boleh pilih beberapa sekaligus; foto besar otomatis dikompres agar cepat)' +
       '<input type="file" id="fotoHeroFile" accept="image/*" multiple></label>' +
-      '<div class="form-actions"><button class="btn btn-green" type="button" id="btnUploadFotoHero">Upload &amp; Simpan</button></div></div>' +
+      '<div class="form-actions"><button class="btn btn-green" type="button" id="btnUploadFotoHero">Upload &amp; Simpan</button></div>' +
+      '<div id="fotoHeroProgres" aria-live="polite"></div></div>' +
       (daftar.length
         ? '<div class="foto-hero-grid">' + daftar.map((f, i) =>
             '<figure class="foto-hero-item"><img loading="lazy" src="' + esc(urlFotoHero(f.url)) + '" alt="">' +
@@ -2398,22 +2462,77 @@ async function viewFotoHero(main) {
       if (state.publik && state.publik.pengaturan) state.publik.pengaturan.fotoHero = daftar;
       renderHeroFoto(daftar);
     };
+    const berkasGagal = {}; // nama -> File, untuk tombol coba lagi
+    const unggahSatu = async (file, baris) => {
+      const status = baris.querySelector(".upload-status");
+      const bar = baris.querySelector(".upload-bar span");
+      const setStatus = (teks, persen) => {
+        status.textContent = teks;
+        if (bar && persen != null) bar.style.width = persen + "%";
+      };
+      if (!/^image\//.test(file.type)) throw new Error("bukan berkas gambar");
+      if (file.size > 25 * 1024 * 1024) throw new Error("lebih dari 25 MB");
+      setStatus("Mengompres " + formatUkuranSingkat(file.size) + "…", 5);
+      const kompres = await kompresFotoHero(file);
+      setStatus("Mengunggah " + formatUkuranSingkat(kompres.ukuranAkhir) +
+        (kompres.ukuranAkhir < kompres.ukuranAwal
+          ? " (dari " + formatUkuranSingkat(kompres.ukuranAwal) + ")" : "") + "… 0%", 10);
+      const up = await uploadFile(kompres.file, "foto_hero", persen =>
+        setStatus("Mengunggah… " + persen + "%", 10 + Math.round(persen * 0.85)));
+      daftar.push({ url: up.url, keterangan: file.name.replace(/\.[^.]+$/, "") });
+      setStatus("Terunggah ✓ — menyimpan daftar…", 97);
+      return up;
+    };
+    const jalankanUpload = async files => {
+      const wadah = $("#fotoHeroProgres");
+      wadah.innerHTML = files.map((f, i) =>
+        '<div class="upload-baris" data-upload="' + i + '"><span class="upload-nama">' + esc(f.name) +
+        '</span><span class="upload-bar"><span></span></span>' +
+        '<span class="upload-status muted small">Menunggu…</span></div>').join("");
+      const baris = $$("[data-upload]", wadah);
+      const gagal = [];
+      let berikut = 0;
+      /* Paralel terbatas 3: cepat tanpa membanjiri Apps Script. */
+      const pekerja = async () => {
+        while (berikut < files.length) {
+          const i = berikut++;
+          try { await unggahSatu(files[i], baris[i]); }
+          catch (err) {
+            gagal.push(files[i]);
+            berkasGagal[files[i].name] = files[i];
+            baris[i].querySelector(".upload-status").innerHTML =
+              '<span class="upload-gagal">Gagal: ' + esc(err.message) + "</span> " +
+              '<button type="button" class="btn btn-outline btn-sm" data-coba-lagi="' +
+              esc(files[i].name) + '">Coba lagi</button>';
+            const b = baris[i].querySelector("[data-coba-lagi]");
+            if (b) b.addEventListener("click", async () => {
+              b.disabled = true;
+              await jalankanUpload([berkasGagal[files[i].name]]);
+            });
+          }
+        }
+      };
+      await Promise.all([pekerja(), pekerja(), pekerja()]);
+      if (daftar.length && files.length > gagal.length) {
+        try {
+          await simpan();
+          $$(".upload-status", wadah).forEach(el => {
+            if (/Terunggah/.test(el.textContent)) el.textContent = "Tersimpan & tampil di landing page ✓";
+          });
+          toast("Foto hero tersimpan dan tampil di landing page.");
+          setTimeout(() => gambar(""), 1200);
+          return;
+        } catch (err) { gambar(err.message); return; }
+      }
+      if (gagal.length) toast(gagal.length + " foto gagal diunggah; tekan Coba lagi pada foto tersebut.", true);
+    };
     $("#btnUploadFotoHero").addEventListener("click", async e => {
       const files = Array.from($("#fotoHeroFile").files || []);
       if (!files.length) { toast("Pilih foto terlebih dahulu.", true); return; }
       if (daftar.length + files.length > 8) { toast("Maksimal 8 foto hero.", true); return; }
       const btn = e.target; btn.disabled = true; btn.textContent = "Mengunggah…";
-      try {
-        for (const file of files) {
-          if (!/^image\//.test(file.type)) throw new Error(file.name + " bukan berkas gambar.");
-          if (file.size > 10 * 1024 * 1024) throw new Error(file.name + " lebih dari 10 MB.");
-          const up = await uploadFile(file, "foto_hero");
-          daftar.push({ url: up.url, keterangan: file.name.replace(/\.[^.]+$/, "") });
-        }
-        await simpan();
-        toast("Foto hero tersimpan dan tampil di landing page.");
-        gambar("");
-      } catch (err) { gambar(err.message); }
+      try { await jalankanUpload(files); }
+      finally { btn.disabled = false; btn.textContent = "Upload & Simpan"; }
     });
     const btnSimpan = $("#btnSimpanFotoHero");
     if (btnSimpan) btnSimpan.addEventListener("click", async e => {

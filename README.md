@@ -536,3 +536,9 @@ perbedaan yang perlu diketahui:
   Arsip SK, dengan tombol **Next/Prev** serta keterangan halaman/jumlah;
   ganti tahun/bulan/filter kembali ke halaman pertama. Dashboard admin
   tetap menampilkan arsip lengkapnya untuk pengelolaan.
+
+- Upload foto hero dipercepat: foto dikompres di browser sebelum kirim
+  (sisi terpanjang maks. 1600px, JPEG 0,82; foto kecil tidak diperbesar),
+  kemajuan tampil per foto (mengompres → persen unggah → tersimpan),
+  beberapa foto diunggah paralel terbatas 3, ada batas waktu 2 menit dan
+  tombol **Coba lagi** per foto yang gagal.
