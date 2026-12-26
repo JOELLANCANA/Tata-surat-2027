@@ -966,31 +966,25 @@ function hitungRekapTahun(th) {
 }
 const angkaAtauStrip = v => v == null ? "—" : Number(v).toLocaleString("id-ID");
 function htmlRekapTahun(th) {
-  const rk = hitungRekapTahun(th);
-  const kartu = [["Surat Masuk", rk.total.masuk], ["Surat Keluar", rk.total.keluar],
-    ["Distribusi", rk.total.distribusi], ["Arsip SK", rk.total.sk]]
+  /* Ringkasan tahunan ringkas saja: kartu total tahun terpilih +
+     perbandingan antar tahun. Rincian per bulan tidak ditampilkan di
+     halaman (permintaan pengguna); cetakan/CSV tetap memuatnya. */
+  const rk = hitungRekapTahun(th), t = rk.total;
+  const kartu = [["Surat Masuk", t.masuk], ["Surat Keluar", t.keluar],
+    ["Distribusi", t.distribusi], ["Arsip SK", t.sk]]
     .map(k => '<div class="stat"><b>' + angkaAtauStrip(k[1]) + "</b><span>" + k[0] + " " + th + "</span></div>").join("");
-  const baris = rk.perBulan.map(r =>
-    '<tr><td class="sel-bulan" data-label="Bulan">' + esc(r.nama) + " " + th + '</td><td data-label="Masuk">' + angkaAtauStrip(r.masuk) + '</td><td data-label="Keluar">' +
-    angkaAtauStrip(r.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(r.distribusi) + '</td><td data-label="SK">' +
-    angkaAtauStrip(r.sk) + '</td><td data-label="Total"><strong>' + angkaAtauStrip(r.total) + "</strong></td></tr>").join("");
-  const t = rk.total;
   let html = '<div class="stats rekap-stats">' + kartu + "</div>" +
-    '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Bulan</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th></tr></thead><tbody>' +
-    baris +
-    '<tr class="rekap-total"><td class="sel-bulan" data-label="Bulan">Total ' + th + '</td><td data-label="Masuk">' + angkaAtauStrip(t.masuk) + '</td><td data-label="Keluar">' +
-    angkaAtauStrip(t.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(t.distribusi) + '</td><td data-label="SK">' +
-    angkaAtauStrip(t.sk) + '</td><td data-label="Total">' + angkaAtauStrip(t.total) + "</td></tr>" +
-    "</tbody></table></div>" +
+    '<p class="rekap-total-baris">Total keseluruhan ' + th + ': <strong>' + angkaAtauStrip(t.total) +
+    '</strong> arsip <span class="badge beige">' + esc(statusTahun(th)) + "</span></p>" +
     (rk.lengkap ? "" : rk.gagal
-      ? '<p class="muted small">Sebagian jumlah bulan belum dapat dimuat dari server; akan dicoba lagi otomatis pada pembaruan berikutnya.</p>'
-      : '<p class="muted small">Sebagian jumlah bulan masih dilengkapi dari server; angka bertanda “—” akan terisi otomatis.</p>');
+      ? '<p class="muted small">Sebagian jumlah belum dapat dimuat dari server; akan dicoba lagi otomatis pada pembaruan berikutnya.</p>'
+      : '<p class="muted small">Jumlah tahun masih dilengkapi dari server; angka bertanda “—” akan terisi otomatis.</p>');
   /* Perbandingan antar tahun (arsip tahun lalu vs tahun berjalan). */
   const tahunLain = daftarTahunPilihan().filter(x => x !== Number(th));
   const semuaTahun = [Number(th)].concat(tahunLain).sort((a, b) => b - a);
   if (semuaTahun.length > 1) {
     html += '<h3 class="rekap-subjudul">Perbandingan Antar Tahun</h3>' +
-      '<div class="table-wrap rekap-wrap"><table class="rekap-table"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
+      '<div class="table-wrap rekap-wrap"><table class="rekap-table rekap-banding"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
       semuaTahun.map(x => {
         const r = x === Number(th) ? rk : hitungRekapTahun(x), tt = r.total;
         return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + '><td class="sel-bulan" data-label="Tahun"><strong>' + x + "</strong> " +

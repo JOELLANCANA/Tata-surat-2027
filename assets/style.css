@@ -548,6 +548,8 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .rekap-total td{background:#f3e9d7;font-weight:800;color:var(--teal-dark);border-top:2px solid var(--gold)}
 .rekap-aktif td{background:#f0fdfa}
 .rekap-subjudul{margin:1.1rem 0 .55rem;color:var(--teal-dark);font-size:1rem}
+.rekap-total-baris{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.2rem 0 0;color:var(--teal-dark)}
+.rekap-total-baris strong{font-size:1.15rem}
 #arsipTahun,#adTahun,#dskTahun{max-width:min(260px,72vw)}
 @media(max-width:820px){
   .tahun-bar{display:grid;grid-template-columns:1fr;gap:.55rem;padding:.85rem}
@@ -895,3 +897,7 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .chat-panel{animation:none}
   .chat-typing span{animation:none;opacity:.6}
 }
+
+/* Ruang bawah agar tombol chat melayang tidak menutupi isi penting */
+#landing{padding-bottom:96px}
+@media(max-width:820px){#landing{padding-bottom:104px}.rekap-stats .stat{padding:14px 10px}.rekap-banding tbody tr{padding:12px 14px}}

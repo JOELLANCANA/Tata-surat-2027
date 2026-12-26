@@ -535,6 +535,10 @@ perbedaan yang perlu diketahui:
   kadang memutus koneksi di tengah redirect) dan foto dikompres di
   browser ke maks. 1280px / sekitar 300 KB.
 
+- Rekap Tahunan tampil ringkas (26 Des 2026): rincian/kartu per bulan
+  dihilangkan dari halaman landing dan dashboard; yang tampil kartu total
+  tahun terpilih, total keseluruhan, pemilih tahun, dan perbandingan antar
+  tahun. Cetak Rekap/Unduh CSV tetap memuat rincian per bulan lengkap.
 - Landing page menampilkan maksimal **3 data terbaru** per halaman untuk
   Riwayat Surat Masuk, Riwayat Surat Keluar, Riwayat Distribusi, dan
   Arsip SK, dengan tombol **Next/Prev** serta keterangan halaman/jumlah;
