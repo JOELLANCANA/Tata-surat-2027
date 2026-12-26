@@ -134,8 +134,8 @@ var ALL_ROLES = ['super_admin', 'admin_masuk', 'admin_keluar',
 var WRITE_PERMISSIONS = {
   surat_masuk: ['super_admin', 'admin_masuk'],
   surat_keluar: ['super_admin', 'admin_keluar'],
-  surat_distribusi: ['super_admin', 'admin_distribusi'],
-  distribusi: ['super_admin', 'admin_distribusi'],
+  surat_distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
+  distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
   penerima: ['super_admin', 'admin_distribusi'],
   arsip_sk: ['super_admin', 'admin_sk'],
   pengumuman: ALL_ROLES,
@@ -146,7 +146,7 @@ var WRITE_PERMISSIONS = {
 // boleh diunggah peran login mana pun.
 var UPLOAD_PERMISSIONS = {
   sk: ['super_admin', 'admin_sk'],
-  foto_distribusi: ['super_admin', 'admin_distribusi'],
+  foto_distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
   // Foto hero landing page: hanya Super Admin.
   foto_hero: ['super_admin']
 };

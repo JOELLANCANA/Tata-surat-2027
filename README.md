@@ -618,3 +618,9 @@ perbedaan yang perlu diketahui:
   UIN Ar-Raniry, aksen hijau zamrud/emas hemat tinta, kolom tanda
   tangan pengirim dan petugas. Cetak ulang tersedia dari tombol
   **Bukti** di Arsip Surat Masuk/Keluar.
+
+## Arsip surat masuk/keluar + update distribusi (27 Des 2026)
+- Dashboard Surat Masuk/Keluar: arsip terbaru lebih dulu, pencarian nomor/perihal/pengirim/ditujukan/tanggal + filter tahun/bulan, tombol Lihat (rincian + status distribusi), Bukti (tanda terima A5 dobel/A4), Edit, Hapus (konfirmasi), dan Update Distribusi.
+- Tiap surat menampilkan status distribusi (belum/sudah terdistribusi ke unit mana, berapa diterima) dari data distribusi yang cocok (master surat_distribusi atau nomor+perihal sama).
+- Update Distribusi mencatat surat_distribusi + distribusi ke unit lain (pilih fakultas/unit atau manual, penerima tersimpan/manual, tanggal, status, petugas), anti-dobel unit+penerima+tanggal sama.
+- Hak: Super Admin & Admin Distribusi selalu bisa; Admin Surat Masuk/Keluar bisa untuk suratnya setelah Code.gs terbaru ditempel (WRITE_PERMISSIONS distribusi/surat_distribusi diperluas). Backend lama menolak peran masuk/keluar dengan pesan jujur.
