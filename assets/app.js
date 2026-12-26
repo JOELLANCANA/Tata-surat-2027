@@ -641,8 +641,21 @@ const ICONS = {
 };
 
 /* ---------- Foto hero landing (dikelola Super Admin) ---------- */
-const FOTO_HERO_BAWAAN = [{ url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg",
-  keterangan: "Masjid Raya Baiturrahman · Banda Aceh" }];
+/* Tidak ada foto bawaan: yang tampil hanya unggahan Super Admin.
+   Daftar terakhir di-cache di perangkat agar tampil seketika saat
+   aplikasi dibuka, tanpa kilasan gambar default. */
+const CACHE_FOTO_LANDING_KEY = "tatasurat_foto_landing_v1";
+function bacaCacheFotoLanding() {
+  try { return JSON.parse(localStorage.getItem(CACHE_FOTO_LANDING_KEY) || "null") || {}; }
+  catch (e) { return {}; }
+}
+function simpanCacheFotoLanding(bagian, nilai) {
+  try {
+    const c = bacaCacheFotoLanding();
+    c[bagian] = nilai;
+    localStorage.setItem(CACHE_FOTO_LANDING_KEY, JSON.stringify(c));
+  } catch (e) { /* kuota penuh: abaikan */ }
+}
 function parseFotoHero(v) {
   let list = v;
   if (typeof v === "string") { try { list = JSON.parse(v || "[]"); } catch (e) { list = []; } }
@@ -670,9 +683,7 @@ function fotoHeroDariPengumuman(rows) {
    bekerja dengan backend lama: record pengumuman khusus berpenanda
    ini (disembunyikan dari semua daftar pengumuman) sekaligus
    pengaturan.fotoInformasi untuk backend baru. Bila belum ada
-   unggahan, foto bawaan Baiturrahman senja yang tampil. */
-const FOTO_INFO_BAWAAN = { url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Meuseujid_Raya_Baiturrahman_.jpg/960px-Meuseujid_Raya_Baiturrahman_.jpg",
-  keterangan: "Arsip tertata, layanan terpercaya" };
+   unggahan, tidak ada foto yang tampil (tanpa foto bawaan). */
 const PENANDA_FOTO_INFORMASI = "[FOTO_INFORMASI_TATASURAT]";
 const adalahRecordFotoInformasi = p => !!p && String(p.judul || "").trim() === PENANDA_FOTO_INFORMASI;
 function parseFotoInformasi(v) {
@@ -693,13 +704,26 @@ function fotoInformasiDariPengumuman(rows) {
   return rec ? parseFotoInformasi(rec.isi) : null;
 }
 function renderInfoFoto(foto) {
-  const img = $("#infoFotoImg"), cap = $("#infoFotoCaption");
-  if (!img) return;
-  const f = parseFotoInformasi(foto) || FOTO_INFO_BAWAAN;
-  const sig = JSON.stringify(f);
+  const fig = $("#infoFoto"), img = $("#infoFotoImg"), cap = $("#infoFotoCaption");
+  if (!fig || !img) return;
+  const f = parseFotoInformasi(foto);
+  const sig = JSON.stringify(f || null);
+  simpanCacheFotoLanding("info", f || null);
+  const grid = $("#infoGrid");
+  if (!f) {
+    state.infoFotoSig = sig;
+    fig.hidden = true;
+    img.removeAttribute("src");
+    if (cap) { cap.textContent = ""; cap.hidden = true; }
+    if (grid) grid.classList.add("info-tanpa-foto");
+    return;
+  }
+  fig.hidden = false;
+  if (grid) grid.classList.remove("info-tanpa-foto");
   if (sig === state.infoFotoSig) return; // polling: jangan muat ulang
   state.infoFotoSig = sig;
-  img.src = urlFotoHero(f.url);
+  const src = urlFotoHero(f.url);
+  if (img.getAttribute("src") !== src) img.src = src; // cache inline: jangan kedip
   img.alt = f.keterangan || ("Foto " + NAMA_INSTANSI);
   if (cap) { cap.textContent = f.keterangan || ""; cap.hidden = !f.keterangan; }
 }
@@ -717,13 +741,31 @@ function urlFotoHero(url) {
 function renderHeroFoto(fotoHero) {
   const track = $("#heroSlideTrack"), dots = $("#heroDots"), cap = $("#heroCaption");
   if (!track) return;
-  const unggahan = parseFotoHero(fotoHero);
-  const daftar = unggahan.length ? unggahan : FOTO_HERO_BAWAAN;
+  const daftar = parseFotoHero(fotoHero);
   const sig = JSON.stringify(daftar);
+  simpanCacheFotoLanding("hero", daftar);
+  const figAwal = $("#heroSlide"), seksiHero = $("#heroSection");
+  if (!daftar.length) {
+    state.heroFotoSig = sig;
+    state.heroSlideIdx = 0;
+    clearInterval(state.heroSlideTimer); state.heroSlideTimer = null;
+    track.innerHTML = "";
+    if (dots) dots.innerHTML = "";
+    if (cap) { cap.textContent = ""; cap.hidden = true; }
+    if (figAwal) figAwal.hidden = true;
+    if (seksiHero) seksiHero.classList.add("hero-tanpa-foto");
+    return;
+  }
+  if (figAwal) figAwal.hidden = false;
+  if (seksiHero) seksiHero.classList.remove("hero-tanpa-foto");
   if (sig === state.heroFotoSig) return; // polling: jangan reset slide
   state.heroFotoSig = sig;
   state.heroSlideIdx = 0;
-  track.innerHTML = daftar.map((f, i) =>
+  /* Bila skrip inline sudah menampilkan foto cache yang sama, pakai
+     elemen img yang ada agar tidak berkedip memuat ulang. */
+  const srcKini = $$("img", track).map(img => img.getAttribute("src"));
+  const srcBaru = daftar.map(f => urlFotoHero(f.url));
+  if (JSON.stringify(srcKini) !== JSON.stringify(srcBaru)) track.innerHTML = daftar.map((f, i) =>
     '<div class="hero-slide-item"><img ' + (i === 0 ? 'fetchpriority="high"' : 'loading="lazy"') +
     ' decoding="async" src="' + esc(urlFotoHero(f.url)) + '" alt="' +
     esc(f.keterangan || "Foto " + NAMA_INSTANSI) + '"></div>').join("");
@@ -754,8 +796,7 @@ function renderHeroFoto(fotoHero) {
       const dx = e.clientX - x0; x0 = null;
       const kini = parseFotoHero(state.publik && state.publik.pengaturan
         ? state.publik.pengaturan.fotoHero : []);
-      const list = kini.length ? kini : FOTO_HERO_BAWAAN;
-      if (Math.abs(dx) > 40) tampilSlideHero(state.heroSlideIdx + (dx < 0 ? 1 : -1), list);
+      if (kini.length && Math.abs(dx) > 40) tampilSlideHero(state.heroSlideIdx + (dx < 0 ? 1 : -1), kini);
     });
   }
 }
@@ -2941,7 +2982,7 @@ async function viewFotoHero(main) {
     main.innerHTML =
       '<section class="card"><h2 class="section-title">Foto Hero Landing Page</h2>' +
       '<p class="muted">Khusus <strong>Super Admin</strong>. Unggah beberapa foto (maks. 8, tiap foto maks. sekitar 10 MB); ' +
-      "foto tampil bergantian di halaman depan dengan animasi push (geser). Bila daftar kosong, foto bawaan Masjid Raya Baiturrahman yang tampil. " +
+      "foto tampil bergantian di halaman depan dengan animasi push (geser). Yang tampil hanya foto unggahan admin; bila daftar kosong, tidak ada foto hero yang tampil. " +
       "Foto tersimpan di folder Drive pusat.</p>" +
       (pesan ? '<div class="notice warn">' + esc(pesan) + "</div>" : "") +
       '<div class="stack"><label>Upload foto baru (boleh pilih beberapa sekaligus; foto besar otomatis dikompres agar cepat)' +
@@ -2958,18 +2999,19 @@ async function viewFotoHero(main) {
             '<button class="btn btn-outline btn-sm" type="button" data-foto-hapus="' + i + '">Hapus</button>' +
             "</div></figure>").join("") + "</div>" +
           '<div class="form-actions"><button class="btn btn-primary" type="button" id="btnSimpanFotoHero">Simpan Urutan &amp; Keterangan</button></div>'
-        : '<p class="empty">Belum ada foto unggahan; halaman depan menampilkan foto bawaan Baiturrahman.</p>') +
+        : '<p class="empty">Belum ada foto unggahan; halaman depan tidak menampilkan foto hero.</p>') +
       "</section>" +
       '<section class="card"><h2 class="section-title">Foto Informasi Landing Page</h2>' +
       '<p class="muted">Khusus <strong>Super Admin</strong>. Ini foto besar di bawah hero, di atas footer ' +
       "(seksi Informasi Layanan) — berbeda dari Foto Hero di atas. Satu foto utama; unggah foto baru untuk menggantinya, " +
-      "keterangannya dapat diubah, dan Hapus mengembalikan foto bawaan Baiturrahman senja. Foto besar otomatis dikompres agar cepat.</p>" +
-      '<figure class="foto-hero-item"><img loading="lazy" src="' +
-      esc(urlFotoHero((fotoInfo || FOTO_INFO_BAWAAN).url)) + '" alt="">' +
-      '<figcaption class="muted small">' + (fotoInfo ? "Foto unggahan yang tampil sekarang." : "Foto bawaan yang tampil sekarang.") +
-      "</figcaption></figure>" +
+      "keterangannya dapat diubah, dan Hapus menghilangkan foto dari halaman depan (tanpa foto bawaan). Foto besar otomatis dikompres agar cepat.</p>" +
+      (fotoInfo
+        ? '<figure class="foto-hero-item"><img loading="lazy" src="' +
+          esc(urlFotoHero(fotoInfo.url)) + '" alt="">' +
+          '<figcaption class="muted small">Foto unggahan yang tampil sekarang.</figcaption></figure>'
+        : '<p class="empty">Belum ada foto informasi unggahan; halaman depan tidak menampilkan foto informasi.</p>') +
       '<div class="stack"><label>Keterangan foto<input id="fotoInfoKet" value="' +
-      esc(fotoInfo ? fotoInfo.keterangan : FOTO_INFO_BAWAAN.keterangan) + '" placeholder="Keterangan foto informasi"></label>' +
+      esc(fotoInfo ? fotoInfo.keterangan : "") + '" placeholder="Keterangan foto informasi"></label>' +
       '<label>Ganti foto (pilih satu foto)<input type="file" id="fotoInfoFile" accept="image/*"></label>' +
       '<div class="form-actions"><button class="btn btn-green" type="button" id="btnUploadFotoInfo">Upload &amp; Ganti</button>' +
       '<button class="btn btn-primary" type="button" id="btnSimpanFotoInfo">Simpan Keterangan</button>' +
@@ -3170,8 +3212,9 @@ async function viewFotoHero(main) {
       finally { btn.disabled = false; btn.textContent = "Upload & Ganti"; }
     });
     $("#btnSimpanFotoInfo").addEventListener("click", async e => {
+      if (!fotoInfo) { toast("Upload foto informasi terlebih dahulu.", true); return; }
       const ket = $("#fotoInfoKet").value.trim();
-      fotoInfo = { url: (fotoInfo || FOTO_INFO_BAWAAN).url, keterangan: ket };
+      fotoInfo = { url: fotoInfo.url, keterangan: ket };
       e.target.disabled = true;
       try { await simpanInfo(); toast("Keterangan foto informasi tersimpan."); gambar(""); }
       catch (err) { gambar(err.message); }
@@ -3179,7 +3222,7 @@ async function viewFotoHero(main) {
     const btnHapusInfo = $("#btnHapusFotoInfo");
     if (btnHapusInfo) btnHapusInfo.addEventListener("click", async () => {
       fotoInfo = null;
-      try { await simpanInfo(); toast("Foto informasi dihapus; foto bawaan Baiturrahman tampil lagi."); gambar(""); }
+      try { await simpanInfo(); toast("Foto informasi dihapus; tidak ada foto informasi yang tampil."); gambar(""); }
       catch (err) { gambar(err.message); }
     });
   };
@@ -3256,6 +3299,11 @@ function init() {
   $("#riwayatBulan").value = bulanBawaanTahun(state.tahunTerpilih);
   $("#distribusiBulan").value = bulanBawaanTahun(state.tahunTerpilih);
   renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols(); renderStatistikTahun(); renderRekapPublik();
+  /* Foto unggahan terakhir dari cache perangkat tampil seketika;
+     tanpa cache tidak ada foto bawaan yang muncul sekilas. */
+  const cacheFoto = bacaCacheFotoLanding();
+  renderHeroFoto(cacheFoto.hero || []);
+  renderInfoFoto(cacheFoto.info || null);
   /* Pemilih tahun global (hero, Rekap Tahunan, dashboard Ringkasan/Rekap):
      satu pilihan berlaku untuk statistik, galeri, riwayat, distribusi,
      SK, dan rekap. Di dashboard, tampilan aktif dimuat ulang. */

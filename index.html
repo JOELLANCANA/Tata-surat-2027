@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227f">
+<link rel="stylesheet" href="assets/style.css?v=20261227g">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -33,7 +33,7 @@
     <div id="notifDistribusi" class="notif-distribusi" aria-live="polite" aria-atomic="true"></div>
 
     <main class="container">
-      <section class="hero band band-cream">
+      <section class="hero band band-cream hero-tanpa-foto" id="heroSection">
         <div class="hero-text">
           <p class="hero-pill"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt=""> Sub Bagian Umum dan Rumah Tangga - Tata Usaha &amp; Kearsipan</p>
           <h1 id="heroJudul">Manajemen Tata Persuratan dan Agenda Kegiatan</h1>
@@ -51,7 +51,10 @@
           <p class="muted small" id="bulanIniInfo"></p>
           <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
         </div>
-        <figure class="hero-photo hero-slide" id="heroSlide"><div class="hero-slide-track" id="heroSlideTrack"><div class="hero-slide-item"><img fetchpriority="high" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg/960px-Meuseujid_Raya_Baiturrahman%2C_Aceh.jpg" alt="Masjid Raya Baiturrahman Banda Aceh berkubah hitam"></div></div><figcaption id="heroCaption">Masjid Raya Baiturrahman · Banda Aceh</figcaption><div class="hero-dots" id="heroDots"></div></figure>
+        <figure class="hero-photo hero-slide" id="heroSlide" hidden><div class="hero-slide-track" id="heroSlideTrack"></div><figcaption id="heroCaption" hidden></figcaption><div class="hero-dots" id="heroDots"></div></figure>
+        <script>/* Foto unggahan admin dari cache tampil seketika; tanpa cache tidak ada foto bawaan yang berkedip. */
+        (function(){try{var c=JSON.parse(localStorage.getItem("tatasurat_foto_landing_v1")||"null");var hero=c&&Array.isArray(c.hero)?c.hero.filter(function(f){return f&&/^https:\/\//.test(f.url||"")}):[];if(!hero.length)return;var fig=document.getElementById("heroSlide"),track=document.getElementById("heroSlideTrack"),cap=document.getElementById("heroCaption");hero.forEach(function(f,i){var d=document.createElement("div");d.className="hero-slide-item";var img=document.createElement("img");if(i===0)img.fetchPriority="high";else img.loading="lazy";img.decoding="async";var m=String(f.url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);img.src=m?"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1600":f.url;img.alt=f.keterangan||"";d.appendChild(img);track.appendChild(d)});if(hero[0].keterangan){cap.textContent=hero[0].keterangan;cap.hidden=false}fig.hidden=false;document.getElementById("heroSection").classList.remove("hero-tanpa-foto")}catch(e){}})();
+        </script>
       </section>
 
       <section class="band band-white" aria-labelledby="aksesCepatJudul">
@@ -161,12 +164,15 @@
       </section>
 
       <section id="informasi" class="section-plain band band-cream">
-        <div class="info-grid">
+        <div class="info-grid info-tanpa-foto" id="infoGrid">
           <div><h2 class="section-title">Informasi Layanan</h2>
           <p class="muted">Bagian tata persuratan melayani pencatatan surat masuk, penerbitan nomor surat keluar, distribusi, serta penelusuran arsip. Setiap surat yang tercatat dapat ditelusuri melalui nomor agenda dan galeri arsip per bulan.</p>
           <p class="muted" id="arsipTercatat"></p>
           <div class="hero-cta"><button class="btn btn-primary" type="button" data-login-info>Masuk sebagai Admin →</button><a class="btn btn-outline" href="#agenda">Lihat Kalender Agenda</a></div></div>
-          <figure class="hero-photo info-photo" id="infoFoto"><img id="infoFotoImg" loading="lazy" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Meuseujid_Raya_Baiturrahman_.jpg/960px-Meuseujid_Raya_Baiturrahman_.jpg" alt="Kubah hitam Masjid Raya Baiturrahman Banda Aceh"><figcaption id="infoFotoCaption">Arsip tertata, layanan terpercaya</figcaption></figure>
+          <figure class="hero-photo info-photo" id="infoFoto" hidden><img id="infoFotoImg" loading="lazy" decoding="async" alt=""><figcaption id="infoFotoCaption" hidden></figcaption></figure>
+          <script>/* Foto informasi unggahan admin dari cache; tanpa unggahan seksi tetap rapi tanpa foto bawaan. */
+          (function(){try{var c=JSON.parse(localStorage.getItem("tatasurat_foto_landing_v1")||"null");var f=c&&c.info;if(!f||!/^(https:\/\/|data:image\/)/.test(f.url||""))return;var fig=document.getElementById("infoFoto"),img=document.getElementById("infoFotoImg"),cap=document.getElementById("infoFotoCaption");var m=String(f.url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);img.src=m?"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1600":f.url;img.alt=f.keterangan||"";if(f.keterangan){cap.textContent=f.keterangan;cap.hidden=false}fig.hidden=false;document.getElementById("infoGrid").classList.remove("info-tanpa-foto")}catch(e){}})();
+          </script>
         </div>
       </section>
     </main>
@@ -239,6 +245,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227f"></script>
+<script src="assets/app.js?v=20261227g"></script>
 </body>
 </html>

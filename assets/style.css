@@ -1128,3 +1128,10 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .cal-day{transition:none}
   .cal-day:hover,.cal-day:active,.sk-chip:active{transform:none}
 }
+
+/* Tanpa foto unggahan admin: tidak ada foto bawaan, tata letak melebar rapi */
+.hero-tanpa-foto{grid-template-columns:1fr}
+.hero-tanpa-foto .hero-text{max-width:46rem}
+.info-tanpa-foto{grid-template-columns:1fr}
+.info-tanpa-foto>div{max-width:46rem}
+.hero-slide[hidden],.info-photo[hidden]{display:none!important}

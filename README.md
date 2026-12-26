@@ -526,7 +526,7 @@ perbedaan yang perlu diketahui:
   menampilkannya bergantian dengan animasi push (geser), titik indikator,
   dan swipe ponsel. Peran lain tidak melihat menu ini dan backend menolak
   upload kategori `foto_hero`/perubahan `fotoHero` dari peran selain
-  Super Admin. Bila daftar kosong, foto bawaan Baiturrahman tampil.
+  Super Admin. Yang tampil hanya foto unggahan admin; bila daftar kosong, tidak ada foto hero yang tampil (tanpa foto bawaan, tanpa kilasan gambar default; foto unggahan terakhir di-cache di perangkat agar tampil seketika).
   Backend lama belum mengenal `fotoHero` (26 Des 2026): daftar foto juga
   disimpan sebagai record pengumuman khusus `[FOTO_HERO_TATASURAT]` yang
   ikut terkirim `publicData` backend lama dan disembunyikan dari daftar
@@ -575,7 +575,7 @@ perbedaan yang perlu diketahui:
   khusus Super Admin lewat menu dashboard **Foto Hero & Informasi**,
   bagian **Foto Informasi Landing Page**: satu foto utama, upload/ganti
   dengan kompresi browser + progres + coba lagi (kategori `foto_hero`
-  yang sama), keterangan dapat diubah, Hapus mengembalikan foto bawaan
+  yang sama), keterangan dapat diubah, Hapus menghilangkan foto dari halaman depan tanpa mengembalikan foto bawaan
   Baiturrahman senja. Tersimpan sebagai record pengumuman khusus
   `[FOTO_INFORMASI_TATASURAT]` (disembunyikan dari daftar pengumuman)
   sekaligus `pengaturan.fotoInformasi`, sehingga bekerja dengan backend
