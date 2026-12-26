@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261226a">
+<link rel="stylesheet" href="assets/style.css?v=20261226b">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -175,6 +175,28 @@
         <nav class="footer-nav"><a href="#top">Home</a><a href="#layanan">Layanan Persuratan</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a><button class="footer-login" type="button" data-login-info>Login Admin</button></nav>
       </div>
     </footer>
+
+    <!-- Chat box popup: asisten data landing page (hanya publik) -->
+    <button type="button" class="chat-fab" id="chatFab" aria-expanded="false" aria-controls="chatPanel" aria-label="Buka chat asisten TataSurat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01"/></svg>
+      <span>Tanya TataSurat</span>
+    </button>
+    <section class="chat-panel" id="chatPanel" role="dialog" aria-label="Chat asisten TataSurat" hidden>
+      <div class="chat-head">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="">
+        <span class="chat-head-judul"><strong>Asisten TataSurat</strong><small>Cari surat · agenda kosong · kendaraan</small></span>
+        <button type="button" class="chat-tutup" id="chatTutup" aria-label="Tutup chat">×</button>
+      </div>
+      <div class="chat-log" id="chatLog" aria-live="polite" aria-label="Percakapan"></div>
+      <div class="chat-chips" id="chatChips" aria-label="Saran pertanyaan cepat"></div>
+      <form class="chat-form" id="chatForm">
+        <label class="sr-only" for="chatInput">Ketik pertanyaan</label>
+        <input type="text" id="chatInput" placeholder="Tanya agenda, kendaraan, cari surat…" autocomplete="off" enterkeyhint="send">
+        <button type="submit" class="chat-kirim" aria-label="Kirim pertanyaan">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>
+        </button>
+      </form>
+    </section>
   </div>
 
   <!-- ================= DASHBOARD ================= -->
@@ -216,6 +238,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261226a"></script>
+<script src="assets/app.js?v=20261226b"></script>
 </body>
 </html>

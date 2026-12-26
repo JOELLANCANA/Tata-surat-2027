@@ -2750,3 +2750,480 @@ function init() {
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);
+
+/* ============================================================
+   Chat box popup landing page (asisten data TataSurat).
+   Menjawab dari data publik yang sudah dimuat frontend/API:
+   pencarian surat/distribusi/SK, agenda & aula kosong,
+   penggunaan kendaraan, statistik/rekap, pengumuman, layanan.
+   Bukan AI eksternal; tidak mengarang di luar data. Surat
+   Rahasia tidak dicari/ditampilkan, foto distribusi privat dan
+   data admin tidak disentuh, kata sandi tidak pernah diminta.
+   ============================================================ */
+const chatState = { terbuka: false, menyapa: false, sibuk: false, cacheBulan: {} };
+const CHAT_CHIPS = [
+  "Agenda kosong besok?",
+  "Kendaraan tersedia hari ini?",
+  "Statistik tahun ini",
+  "Surat masuk terbaru",
+  "SK terbaru",
+  "Pengumuman terbaru",
+  "Cari surat undangan",
+  "Cara login admin"
+];
+function chatEl(id) { return document.getElementById(id); }
+function chatGulirBawah() {
+  const log = chatEl("chatLog");
+  if (log) log.scrollTop = log.scrollHeight;
+}
+function chatTambah(peran, html) {
+  const log = chatEl("chatLog");
+  if (!log) return null;
+  const div = document.createElement("div");
+  div.className = "chat-msg chat-" + peran;
+  div.innerHTML = html;
+  log.appendChild(div);
+  chatGulirBawah();
+  return div;
+}
+function chatTeks(t) { return "<p>" + esc(t) + "</p>"; }
+function chatDaftar(items) {
+  return '<ul class="chat-list">' + items.map(i => "<li>" + i + "</li>").join("") + "</ul>";
+}
+function chatTombolKe(label, ke, bulan, kata) {
+  return '<button type="button" class="chat-jump" data-chat-ke="' + esc(ke) + '"' +
+    (bulan ? ' data-chat-bulan="' + esc(bulan) + '"' : "") +
+    (kata ? ' data-chat-kata="' + esc(kata) + '"' : "") + ">" + esc(label) + " ›</button>";
+}
+function chatBuka(tutup) {
+  const panel = chatEl("chatPanel"), fab = chatEl("chatFab");
+  if (!panel || !fab) return;
+  chatState.terbuka = tutup ? false : !chatState.terbuka;
+  panel.hidden = !chatState.terbuka;
+  fab.setAttribute("aria-expanded", chatState.terbuka ? "true" : "false");
+  fab.classList.toggle("chat-fab-terbuka", chatState.terbuka);
+  if (chatState.terbuka) {
+    if (!chatState.menyapa) {
+      chatState.menyapa = true;
+      chatTambah("bot",
+        chatTeks("Halo! Saya asisten data TataSurat UIN Ar-Raniry. Tanyakan pencarian surat/SK, agenda atau aula yang kosong, kendaraan yang tersedia, statistik, dan pengumuman — saya jawab dari data yang tampil di situs ini.") +
+        '<p class="chat-note">Contoh: “agenda kosong 28 Desember 2026?”, “kendaraan tersedia besok?”, “cari SK pengangkatan”.</p>');
+    }
+    const inp = chatEl("chatInput");
+    if (inp) setTimeout(() => inp.focus(), 60);
+    chatGulirBawah();
+  } else {
+    fab.focus();
+  }
+}
+/* ---------- Pemahaman bahasa santai ---------- */
+const CHAT_BULAN = { januari: 1, februari: 2, maret: 3, april: 4, mei: 5, juni: 6, juli: 7, agustus: 8, september: 9, oktober: 10, november: 11, desember: 12,
+  jan: 1, feb: 2, mar: 3, apr: 4, jun: 6, jul: 7, agu: 8, ags: 8, sep: 9, okt: 10, nov: 11, des: 12 };
+function chatIso(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function chatTanggalPanjang(iso) {
+  const d = new Date(iso + "T00:00:00");
+  return isNaN(d) ? iso : d.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+/* Kenali tanggal dari pertanyaan; hasil {iso} untuk satu hari atau
+   {ym} untuk satu bulan, atau null bila tidak disebut. */
+function chatParseTanggal(q) {
+  const hari = hariIni();
+  if (/\bbesok\b/.test(q)) return { iso: isoTambahHari(hari, 1) };
+  if (/\blusa\b/.test(q)) return { iso: isoTambahHari(hari, 2) };
+  if (/\bkemarin\b/.test(q)) return { iso: isoTambahHari(hari, -1) };
+  if (/\bhari ini\b/.test(q)) return { iso: hari };
+  let m = q.match(/\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/);
+  if (m) {
+    let th = m[3] ? Number(m[3]) : tahunBerjalan();
+    if (th < 100) th += 2000;
+    const bl = Number(m[2]), tg = Number(m[1]);
+    if (bl >= 1 && bl <= 12 && tg >= 1 && tg <= 31)
+      return { iso: th + "-" + String(bl).padStart(2, "0") + "-" + String(tg).padStart(2, "0") };
+  }
+  m = q.match(/\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|jan|feb|mar|apr|jun|jul|agu|ags|sep|okt|nov|des)\b(?:\s+(\d{4}))?/);
+  if (m) {
+    const th = m[3] ? Number(m[3]) : tahunBerjalan();
+    return { iso: th + "-" + String(CHAT_BULAN[m[2]]).padStart(2, "0") + "-" + String(Number(m[1])).padStart(2, "0") };
+  }
+  if (/\bbulan depan\b/.test(q)) {
+    const d = new Date(); d.setMonth(d.getMonth() + 1);
+    return { ym: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") };
+  }
+  if (/\bbulan lalu\b/.test(q)) {
+    const d = new Date(); d.setMonth(d.getMonth() - 1);
+    return { ym: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") };
+  }
+  if (/\bbulan ini\b/.test(q)) return { ym: bulanIni() };
+  m = q.match(/\b(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b(?:\s+(\d{4}))?/);
+  if (m) {
+    const th = m[2] ? Number(m[2]) : state.tahunTerpilih;
+    return { ym: th + "-" + String(CHAT_BULAN[m[1]]).padStart(2, "0") };
+  }
+  return null;
+}
+function chatNamaAset(item, kunci) {
+  if (item == null) return "";
+  if (typeof item === "string") return item.trim();
+  for (const k of kunci) if (item[k]) return String(item[k]).trim();
+  const nilai = Object.keys(item)
+    .filter(k => !/id|status|kapasitas|keterangan|catatan/i.test(k) && typeof item[k] === "string" && item[k].trim())
+    .map(k => item[k].trim());
+  return nilai.slice(0, 2).join(" ");
+}
+/* ---------- Agenda & aula kosong ---------- */
+function chatJawabAgenda(q) {
+  if (!state.agenda) return chatTeks(state.agendaGagal
+    ? "Data agenda belum dapat dimuat dari sumbernya, jadi saya belum bisa memastikan jadwal kosong. Coba tombol Perbarui di seksi Kalender Agenda."
+    : "Data agenda sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  const tgl = chatParseTanggal(q);
+  const ruanganSemua = (state.agenda.ruangan || []).map(r => chatNamaAset(r, ["nama", "namaRuangan", "ruangan", "aula"])).filter(Boolean);
+  if (tgl && tgl.ym) {
+    const [th, bl] = tgl.ym.split("-").map(Number);
+    const jmlHari = new Date(th, bl, 0).getDate();
+    const kosong = [], terisi = [];
+    for (let t = 1; t <= jmlHari; t++) {
+      const iso = tgl.ym + "-" + String(t).padStart(2, "0");
+      if (iso < hariIni()) continue;
+      (kegiatanPada(iso).length ? terisi : kosong).push(t);
+    }
+    return chatTeks("Bulan " + namaBulanYm(tgl.ym) + " (mulai hari ini): " + terisi.length + " hari ada kegiatan/booking aula, " +
+      kosong.length + " hari kosong tanpa kegiatan tercatat.") +
+      (kosong.length ? chatTeks("Tanggal kosong: " + kosong.join(", ") + " " + NAMA_BULAN[bl - 1] + " " + th + ".") : "") +
+      '<p class="chat-note">Pemesanan aula dilakukan lewat situs Agenda, Aula &amp; Pinjam Kendaraan.</p>' +
+      chatTombolKe("Lihat Kalender Agenda", "agenda");
+  }
+  const iso = (tgl && tgl.iso) || hariIni();
+  const keg = kegiatanPada(iso);
+  const libur = HARI_LIBUR[iso];
+  let html = chatTeks(chatTanggalPanjang(iso) + (libur ? " adalah hari libur (" + libur + ")." : "."));
+  if (!keg.length) {
+    html += chatTeks("Agenda kosong — tidak ada kegiatan atau booking aula tercatat pada tanggal ini, jadi aula/ruangan bebas menurut data agenda.");
+  } else {
+    html += chatTeks("Ada " + keg.length + " kegiatan/booking aula tercatat:");
+    html += chatDaftar(keg.slice(0, 8).map(a => {
+      const jam = [a.jamMulai, a.jamSelesai].filter(Boolean).join("–");
+      return "<strong>" + esc(a.nama) + "</strong>" +
+        esc([jam ? jam + " WIB" : "", a.ruangan, a.penyelenggara].filter(Boolean).join(" · ") ? " — " + [jam ? jam + " WIB" : "", a.ruangan, a.penyelenggara].filter(Boolean).join(" · ") : "");
+    }));
+    if (keg.length > 8) html += '<p class="chat-note">…dan ' + (keg.length - 8) + " kegiatan lain di kalender.</p>";
+    if (ruanganSemua.length) {
+      const terpakai = new Set(keg.map(a => String(a.ruangan || "").toLowerCase()).filter(Boolean));
+      const bebas = ruanganSemua.filter(r => !terpakai.has(r.toLowerCase()));
+      html += chatTeks(bebas.length
+        ? "Ruangan yang tidak tercatat terpakai hari itu: " + bebas.slice(0, 10).join(", ") + (bebas.length > 10 ? ", dan " + (bebas.length - 10) + " lainnya" : "") + "."
+        : "Semua ruangan tercatat terpakai pada tanggal ini.");
+    } else {
+      html += '<p class="chat-note">Di luar jam kegiatan di atas, tidak ada booking lain tercatat pada tanggal ini.</p>';
+    }
+  }
+  return html + chatTombolKe("Lihat Kalender Agenda", "agenda");
+}
+/* ---------- Kendaraan ---------- */
+function chatJawabKendaraan(q) {
+  if (!state.agenda) return chatTeks(state.agendaGagal
+    ? "Data kendaraan belum dapat dimuat dari sumber agenda, jadi saya belum bisa memastikan ketersediaannya."
+    : "Data kendaraan sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  const armada = (state.agenda.kendaraan || [])
+    .map(k => chatNamaAset(k, ["nama", "namaKendaraan", "kendaraan", "merek", "platNomor", "nopol"])).filter(Boolean);
+  const tgl = chatParseTanggal(q);
+  if (tgl && tgl.ym) {
+    const pinjam = (state.agenda.pinjaman || []).filter(k => String(k.mulai || "").slice(0, 7) === tgl.ym ||
+      (k.mulai < tgl.ym + "-01" && (k.selesai || k.mulai) >= tgl.ym + "-01"));
+    let html = chatTeks("Bulan " + namaBulanYm(tgl.ym) + " ada " + pinjam.length + " pinjaman kendaraan tercatat" +
+      (armada.length ? " dari " + armada.length + " kendaraan" : "") + ".");
+    if (pinjam.length) html += chatDaftar(pinjam.slice(0, 8).map(k =>
+      "<strong>" + esc(k.kendaraan) + "</strong> — " + esc(tglSingkat(k.mulai) +
+        (k.selesai && k.selesai !== k.mulai ? " – " + tglSingkat(k.selesai) : "") +
+        ([k.pemohon, k.tujuan].filter(Boolean).length ? " · " + [k.pemohon, k.tujuan].filter(Boolean).join(" · ") : ""))));
+    return html + chatTombolKe("Lihat Kalender Agenda", "agenda");
+  }
+  const iso = (tgl && tgl.iso) || hariIni();
+  const pinjam = pinjamanPada(iso);
+  let html = chatTeks(chatTanggalPanjang(iso) + ": " + (pinjam.length
+    ? pinjam.length + " kendaraan tercatat dipakai/dipinjam."
+    : "tidak ada pinjaman kendaraan tercatat."));
+  if (pinjam.length) html += chatDaftar(pinjam.map(k => {
+    const jam = [k.jamMulai, k.jamSelesai].filter(Boolean).join("–");
+    return "<strong>" + esc(k.kendaraan) + "</strong>" + esc(" — " +
+      [jam ? jam + " WIB" : "", k.pemohon, k.tujuan, k.status].filter(Boolean).join(" · "));
+  }));
+  if (armada.length) {
+    const dipakai = new Set(pinjam.map(k => String(k.kendaraan || "").toLowerCase()));
+    const bebas = armada.filter(n => !dipakai.has(n.toLowerCase()));
+    html += chatTeks(bebas.length
+      ? "Kendaraan yang tersedia (tidak tercatat dipinjam): " + bebas.join(", ") + "."
+      : "Semua kendaraan tercatat dipakai pada tanggal ini.");
+  } else if (!pinjam.length) {
+    html += '<p class="chat-note">Daftar armada tidak dikirim sumber agenda, jadi ketersediaan per kendaraan belum bisa dirinci; yang pasti tidak ada pinjaman tercatat hari itu.</p>';
+  }
+  const terdekat = (state.agenda.pinjaman || []).filter(k => (k.selesai || k.mulai) >= hariIni())
+    .sort((a, b) => a.mulai.localeCompare(b.mulai)).slice(0, 3);
+  if (terdekat.length && iso === hariIni()) {
+    html += chatTeks("Pinjaman terdekat:");
+    html += chatDaftar(terdekat.map(k => "<strong>" + esc(k.kendaraan) + "</strong> — " +
+      esc(tglSingkat(k.mulai) + ([k.pemohon, k.tujuan].filter(Boolean).length ? " · " + [k.pemohon, k.tujuan].filter(Boolean).join(" · ") : ""))));
+  }
+  return html + '<p class="chat-note">Peminjaman kendaraan dilakukan lewat situs Agenda, Aula &amp; Pinjam Kendaraan.</p>' +
+    chatTombolKe("Lihat Kalender Agenda", "agenda");
+}
+/* ---------- Statistik, terbaru, pengumuman, layanan ---------- */
+function chatJawabStatistik(q) {
+  if (!state.publik) return chatTeks("Data surat sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  const tgl = chatParseTanggal(q);
+  const thMatch = q.match(/\b(20\d{2})\b/);
+  if (tgl && tgl.ym) {
+    const r = state.ringkasanBulan[tgl.ym] || {};
+    const skBulan = (state.publik.arsipSk || []).filter(x => String(x.tanggalSk || "").slice(0, 7) === tgl.ym).length;
+    return chatTeks("Rekap " + namaBulanYm(tgl.ym) + ": " +
+      angkaAtauStrip(r.masuk) + " surat masuk · " + angkaAtauStrip(r.keluar) + " surat keluar · " +
+      angkaAtauStrip(r.distribusi) + " distribusi · " + skBulan.toLocaleString("id-ID") + " SK." +
+      (r.masuk == null ? " Sebagian angka bulan ini masih dilengkapi dari server." : "")) +
+      chatTombolKe("Lihat Rekap Tahunan", "rekap-tahunan");
+  }
+  const th = thMatch ? Number(thMatch[1]) : state.tahunTerpilih;
+  const rk = hitungRekapTahun(th);
+  return chatTeks("Statistik tahun " + th + " (" + statusTahun(th) + "): " +
+    angkaAtauStrip(rk.total.masuk) + " surat masuk · " + angkaAtauStrip(rk.total.keluar) + " surat keluar · " +
+    angkaAtauStrip(rk.total.distribusi) + " distribusi · " + angkaAtauStrip(rk.total.sk) + " arsip SK." +
+    (rk.lengkap ? "" : " Rincian per bulan masih dilengkapi dari server.")) +
+    chatTombolKe("Lihat Rekap Tahunan", "rekap-tahunan");
+}
+function chatBarisSurat(r, masuk) {
+  if (isRahasia(r)) return "<strong>Surat rahasia</strong> — " + esc(tglSingkat(masuk ? (r.tanggalTerima || r.tanggalSurat) : r.tanggalSurat));
+  const pihak = masuk ? r.pengirim : r.tujuan;
+  return "<strong>" + esc(r.perihal || "(tanpa perihal)") + "</strong> — " +
+    esc([r.nomorSurat, tglSingkat(masuk ? (r.tanggalTerima || r.tanggalSurat) : r.tanggalSurat),
+      pihak ? (masuk ? "dari " : "ke ") + pihak : "", r.status].filter(Boolean).join(" · "));
+}
+function chatJawabTerbaru(q) {
+  if (!state.publik) return chatTeks("Data surat sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  const data = state.publik;
+  const bulanLabel = namaBulanYm(state.publikBulan || "");
+  if (/\bsk\b|surat keputusan/.test(q)) {
+    const rows = (data.arsipSk || []).slice().sort((a, b) => String(b.tanggalSk || "").localeCompare(String(a.tanggalSk || ""))).slice(0, 3);
+    if (!rows.length) return chatTeks("Belum ada arsip SK yang termuat.");
+    return chatTeks("SK terbaru:") + chatDaftar(rows.map(r =>
+      "<strong>" + esc(r.judul || "(tanpa judul)") + "</strong> — " +
+      esc(["Nomor " + (r.nomorSk || "—"), tglSingkat(r.tanggalSk), r.kategori].filter(Boolean).join(" · ")))) +
+      chatTombolKe("Buka Arsip SK", "arsip-sk");
+  }
+  if (/distribusi/.test(q)) {
+    const rows = (data.distribusi || []).slice().sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || ""))).slice(0, 3);
+    if (!rows.length) return chatTeks("Belum ada distribusi tercatat pada " + bulanLabel + ".");
+    return chatTeks("Distribusi terbaru (" + bulanLabel + "):") + chatDaftar(rows.map(r =>
+      "<strong>" + esc(r.judulSurat || r.nomorSurat || "(tanpa judul)") + "</strong> — " +
+      esc([tglSingkat(r.tanggal), r.namaPenerima ? "ke " + r.namaPenerima : "", r.status].filter(Boolean).join(" · ")))) +
+      chatTombolKe("Buka Riwayat Distribusi", "distribusi-publik");
+  }
+  const keluar = /keluar/.test(q) && !/masuk/.test(q);
+  const rows = ((keluar ? data.suratKeluar : data.suratMasuk) || []).slice()
+    .sort((a, b) => String((keluar ? b.tanggalSurat : (b.tanggalTerima || b.tanggalSurat)) || "")
+      .localeCompare(String((keluar ? a.tanggalSurat : (a.tanggalTerima || a.tanggalSurat)) || ""))).slice(0, 3);
+  if (!rows.length) return chatTeks("Belum ada surat " + (keluar ? "keluar" : "masuk") + " tercatat pada " + bulanLabel + ".");
+  return chatTeks("Surat " + (keluar ? "keluar" : "masuk") + " terbaru (" + bulanLabel + "):") +
+    chatDaftar(rows.map(r => chatBarisSurat(r, !keluar))) +
+    chatTombolKe("Buka Riwayat Surat", keluar ? "riwayat-keluar" : "riwayat-masuk");
+}
+function chatJawabPengumuman() {
+  const rows = (state.publik && state.publik.pengumuman) || [];
+  if (!state.publik) return chatTeks("Data pengumuman sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  if (!rows.length) return chatTeks("Belum ada pengumuman aktif saat ini.") + chatTombolKe("Buka Pengumuman", "pengumuman");
+  return chatTeks("Pengumuman aktif (" + rows.length + "):") + chatDaftar(rows.slice(0, 3).map(p =>
+    "<strong>" + esc(p.judul) + "</strong> — " + esc(tglSingkat(p.tanggal)) +
+    (p.isi ? "<br>" + esc(String(p.isi).slice(0, 180)) + (String(p.isi).length > 180 ? "…" : "") : ""))) +
+    chatTombolKe("Buka Pengumuman", "pengumuman");
+}
+/* ---------- Pencarian ---------- */
+function chatKataKunci(q) {
+  return q.replace(/\b(cari|carikan|pencarian|temukan|tolong|dong|ya|surat|masuk|keluar|distribusi|sk|surat keputusan|arsip|nomor|perihal|tentang|dengan|kata|kunci|semua|bulan|tahun|yang|ada|apa|apakah|di|ke|dari|untuk|ini|itu)\b/g, " ")
+    .replace(/[?!."]/g, " ").replace(/\s+/g, " ").trim();
+}
+function chatCocok(r, kata, bidang) {
+  return bidang.map(b => r[b] || "").join(" ").toLowerCase().includes(kata);
+}
+function chatHasilDari(data, kata, jenis) {
+  const hasil = [];
+  const mau = j => !jenis || jenis === j;
+  if (mau("masuk")) (data.suratMasuk || []).forEach(r => {
+    if (!isRahasia(r) && chatCocok(r, kata, ["nomorSurat", "perihal", "pengirim", "ditujukan", "status"]))
+      hasil.push({ jenis: "masuk", bulan: String(r.tanggalTerima || r.tanggalSurat || "").slice(0, 7), html: chatBarisSurat(r, true) });
+  });
+  if (mau("keluar")) (data.suratKeluar || []).forEach(r => {
+    if (!isRahasia(r) && chatCocok(r, kata, ["nomorSurat", "perihal", "tujuan", "status"]))
+      hasil.push({ jenis: "keluar", bulan: String(r.tanggalSurat || "").slice(0, 7), html: chatBarisSurat(r, false) });
+  });
+  if (mau("distribusi")) (data.distribusi || []).forEach(r => {
+    if (chatCocok(r, kata, ["nomorSurat", "judulSurat", "namaPenerima", "jabatan", "instansiPenerima", "status"]))
+      hasil.push({ jenis: "distribusi", bulan: String(r.tanggal || "").slice(0, 7),
+        html: "<strong>" + esc(r.judulSurat || r.nomorSurat || "(tanpa judul)") + "</strong> — " +
+          esc(["Distribusi", tglSingkat(r.tanggal), r.namaPenerima ? "ke " + r.namaPenerima : "",
+            [r.jabatan, r.instansiPenerima].filter(Boolean).join(" · "), r.status].filter(Boolean).join(" · ")) });
+  });
+  if (mau("sk")) (data.arsipSk || []).forEach(r => {
+    if (chatCocok(r, kata, ["nomorSk", "judul", "kategori", "penandatangan"]))
+      hasil.push({ jenis: "sk", bulan: String(r.tanggalSk || "").slice(0, 7),
+        html: "<strong>" + esc(r.judul || "(tanpa judul)") + "</strong> — " +
+          esc(["SK Nomor " + (r.nomorSk || "—"), tglSingkat(r.tanggalSk), r.kategori, r.penandatangan].filter(Boolean).join(" · ")) });
+  });
+  return hasil;
+}
+function chatHtmlHasil(hasil, kata, keterangan) {
+  const label = { masuk: "Riwayat Surat Masuk", keluar: "Riwayat Surat Keluar", distribusi: "Riwayat Distribusi", sk: "Arsip SK" };
+  const ke = { masuk: "riwayat-masuk", keluar: "riwayat-keluar", distribusi: "distribusi-publik", sk: "arsip-sk" };
+  const tampil = hasil.slice(0, 8);
+  let html = chatTeks("Ditemukan " + hasil.length + " hasil untuk “" + kata + "”" + keterangan + ":") +
+    chatDaftar(tampil.map(h => h.html));
+  if (hasil.length > tampil.length) html += '<p class="chat-note">Menampilkan ' + tampil.length + " teratas; buka seksinya untuk melihat semuanya.</p>";
+  const jenisAda = Array.from(new Set(tampil.map(h => h.jenis)));
+  html += '<div class="chat-jumps">' + jenisAda.map(j => {
+    const contoh = tampil.find(h => h.jenis === j);
+    return chatTombolKe(label[j], ke[j], contoh && contoh.bulan, kata);
+  }).join("") + "</div>";
+  return html;
+}
+async function chatJawabCari(q, gelembung) {
+  if (!state.publik) return chatTeks("Data surat sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
+  const kata = chatKataKunci(q);
+  if (kata.length < 3) return chatTeks("Sebutkan kata kuncinya ya, misalnya “cari surat undangan”, “cari SK pengangkatan”, atau nomor suratnya.");
+  const jenis = /\bsk\b|surat keputusan/.test(q) ? "sk"
+    : /distribusi/.test(q) ? "distribusi"
+    : /surat masuk|\bmasuk\b/.test(q) ? "masuk"
+    : /surat keluar|\bkeluar\b/.test(q) ? "keluar" : "";
+  const semuaBulan = /semua bulan|semua tahun|seluruh/.test(q);
+  let hasil = chatHasilDari(state.publik, kata, jenis);
+  if (hasil.length && !semuaBulan) {
+    return chatHtmlHasil(hasil, kata, " di data yang termuat (" + namaBulanYm(state.publikBulan || "") + " dan seluruh Arsip SK)") +
+      '<p class="chat-note">Belum ketemu yang dicari? Ketik “cari semua bulan ' + esc(kata) + "” untuk menelusuri bulan lain tahun " + state.tahunTerpilih + ".</p>";
+  }
+  if (DEMO) return chatTeks("Tidak ditemukan hasil untuk “" + kata + "” pada data contoh yang termuat.");
+  /* Telusuri bulan lain tahun terpilih (paralel terbatas, hasil di-cache). */
+  const tahun = state.tahunTerpilih;
+  const bulanTermuat = new Set([state.publikBulan, ($("#distribusiBulan") || {}).value]);
+  const daftarBulan = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = tahun + "-" + String(m).padStart(2, "0");
+    if (!bulanTermuat.has(ym) && ym <= bulanIni()) daftarBulan.push(ym);
+  }
+  let selesai = 0;
+  const perbarui = () => { if (gelembung) { gelembung.innerHTML = chatTeks("Mencari “" + kata + "” di bulan lain tahun " + tahun + "… (" + selesai + "/" + daftarBulan.length + " bulan)"); chatGulirBawah(); } };
+  perbarui();
+  for (let i = 0; i < daftarBulan.length; i += 4) {
+    const kelompok = daftarBulan.slice(i, i + 4);
+    const datas = await Promise.all(kelompok.map(async ym => {
+      if (!chatState.cacheBulan[ym]) {
+        try { chatState.cacheBulan[ym] = await api("publicData", { tahun: tahun, bulan: ym, bulanDistribusi: ym }); }
+        catch (e) { chatState.cacheBulan[ym] = null; }
+      }
+      selesai++; perbarui();
+      return chatState.cacheBulan[ym];
+    }));
+    datas.forEach(d => { if (d) hasil = hasil.concat(chatHasilDari(
+      { suratMasuk: d.suratMasuk, suratKeluar: d.suratKeluar, distribusi: d.distribusi, arsipSk: [] }, kata, jenis)); });
+  }
+  if (!hasil.length) return chatTeks("Tidak ditemukan hasil untuk “" + kata + "” pada data tahun " + tahun +
+    " yang dapat ditelusuri. Coba kata kunci lain, atau ganti Tahun arsip di halaman untuk tahun lain.");
+  return chatHtmlHasil(hasil, kata, " pada penelusuran tahun " + tahun);
+}
+/* ---------- Penjawab utama ---------- */
+async function chatJawab(pertanyaan, gelembung) {
+  const q = " " + pertanyaan.toLowerCase().replace(/\s+/g, " ").trim() + " ";
+  if (/kata sandi|password|pin admin/.test(q))
+    return chatTeks("Demi keamanan saya tidak bisa menampilkan atau meminta kata sandi. Admin masuk lewat tombol Login Admin dengan kata sandi masing-masing peran.");
+  if (/^(halo|hai|hei|assalamu|selamat|pagi|siang|sore|malam)\b/.test(q.trim()))
+    return chatTeks("Halo! Silakan tanya, misalnya agenda kosong besok, kendaraan tersedia hari ini, statistik tahun ini, atau cari surat/SK dengan kata kunci.");
+  if (/login|masuk sebagai admin|admin/.test(q) && !/cari/.test(q))
+    return chatTeks("Login admin: tekan tombol “Login Admin” di kanan atas (atau menu Akses Cepat), pilih peran — Super Admin, Admin Surat Masuk, Admin Surat Keluar, Admin Distribusi, atau Admin SK — lalu masukkan kata sandi peran tersebut.") +
+      chatTombolKe("Ke tombol Login Admin", "top");
+  if (/layanan|prosedur|tata cara|cara (mengirim|kirim|mengajukan|urus)/.test(q))
+    return chatTeks("Layanan persuratan: surat masuk dicatat di buku agenda, diberi nomor agenda, didisposisikan, lalu diarsipkan; surat keluar diberi nomor resmi, ditandatangani pejabat berwenang, didistribusikan, dan salinannya diarsipkan. Rinciannya ada di seksi Layanan Persuratan.") +
+      chatTombolKe("Lihat Layanan", "layanan");
+  if (/pengumuman|kabar/.test(q)) return chatJawabPengumuman();
+  if (/kendaraan|mobil|pinjam|armada/.test(q)) return chatJawabKendaraan(q);
+  if (/agenda|aula|ruangan|jadwal|kegiatan|kosong|booking/.test(q)) return chatJawabAgenda(q);
+  if (/statistik|rekap|jumlah|berapa|total/.test(q)) return chatJawabStatistik(q);
+  if (/terbaru|terakhir|paling baru/.test(q)) return chatJawabTerbaru(q);
+  if (/bantuan|bisa apa|menu|fitur|tolong/.test(q) && chatKataKunci(q).length < 3)
+    return chatTeks("Saya bisa membantu: (1) pencarian surat masuk/keluar, distribusi, dan SK; (2) cek agenda/aula kosong per tanggal atau bulan; (3) kendaraan yang dipakai/tersedia; (4) statistik & rekap; (5) surat/SK/distribusi terbaru; (6) pengumuman dan cara login admin. Ketik pertanyaanmu atau ketuk saran cepat di bawah.");
+  return chatJawabCari(q, gelembung);
+}
+async function chatKirim(teks) {
+  teks = String(teks || "").trim();
+  if (!teks || chatState.sibuk) return;
+  chatTambah("user", chatTeks(teks));
+  const inp = chatEl("chatInput");
+  if (inp) inp.value = "";
+  chatState.sibuk = true;
+  const gelembung = chatTambah("bot", '<p class="chat-typing" aria-label="Sedang mencari jawaban"><span></span><span></span><span></span></p>');
+  try {
+    const html = await chatJawab(teks, gelembung);
+    if (gelembung) gelembung.innerHTML = html;
+  } catch (e) {
+    if (gelembung) gelembung.innerHTML = chatTeks("Maaf, jawaban gagal dimuat. Coba tanya lagi sebentar lagi.");
+  } finally {
+    chatState.sibuk = false;
+    chatGulirBawah();
+  }
+}
+/* Lompat ke seksi terkait dari tombol hasil chat. */
+function chatLompat(btn) {
+  const ke = btn.dataset.chatKe, bulan = btn.dataset.chatBulan || "", kata = btn.dataset.chatKata || "";
+  chatBuka(true);
+  const gulir = id => { const el = document.getElementById(id); if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
+  if (ke === "riwayat-masuk" || ke === "riwayat-keluar") {
+    const sel = $("#riwayatBulan");
+    if (bulan && sel && Array.from(sel.options).some(o => o.value === bulan)) sel.value = bulan;
+    $("#riwayatCari").value = kata;
+    state.halaman.riwayat = 1;
+    setRiwayatTab(ke === "riwayat-keluar" ? "keluar" : "masuk");
+    if (bulan && bulan !== state.publikBulan) loadPublik();
+    gulir("riwayat");
+  } else if (ke === "distribusi-publik") {
+    const sel = $("#distribusiBulan");
+    if (bulan && sel && Array.from(sel.options).some(o => o.value === bulan)) sel.value = bulan;
+    $("#distribusiCari").value = kata;
+    state.halaman.distribusi = 1;
+    renderDistribusiPublik();
+    if (bulan && bulan !== (($("#distribusiBulan") || {}).value)) loadPublik();
+    else if (bulan && state.publik && !(state.publik.distribusi || []).some(r => String(r.tanggal || "").slice(0, 7) === bulan)) loadPublik();
+    gulir("distribusi-publik");
+  } else if (ke === "arsip-sk") {
+    $("#skCari").value = kata;
+    state.halaman.sk = 1; state.skTerbuka = "";
+    renderSkPublik();
+    gulir("arsip-sk");
+  } else {
+    gulir(ke === "top" ? "landing" : ke);
+    if (ke === "top") window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+function pasangChatBox() {
+  const fab = chatEl("chatFab"), panel = chatEl("chatPanel");
+  if (!fab || !panel) return;
+  fab.addEventListener("click", () => chatBuka(false));
+  const tutup = chatEl("chatTutup");
+  if (tutup) tutup.addEventListener("click", () => chatBuka(true));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && chatState.terbuka) chatBuka(true);
+  });
+  const chips = chatEl("chatChips");
+  if (chips) {
+    chips.innerHTML = CHAT_CHIPS.map(c => '<button type="button" class="chat-chip">' + esc(c) + "</button>").join("");
+    chips.addEventListener("click", e => {
+      const b = e.target.closest(".chat-chip");
+      if (b) chatKirim(b.textContent);
+    });
+  }
+  const form = chatEl("chatForm");
+  if (form) form.addEventListener("submit", e => {
+    e.preventDefault();
+    chatKirim(chatEl("chatInput").value);
+  });
+  const log = chatEl("chatLog");
+  if (log) log.addEventListener("click", e => {
+    const b = e.target.closest("[data-chat-ke]");
+    if (b) chatLompat(b);
+  });
+}
+pasangChatBox();

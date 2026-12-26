@@ -551,3 +551,13 @@ perbedaan yang perlu diketahui:
   kemajuan tampil per foto (mengompres → persen unggah → tersimpan),
   beberapa foto diunggah paralel terbatas 3, ada batas waktu 2 menit dan
   tombol **Coba lagi** per foto yang gagal.
+
+- Landing page memiliki **chat box popup** (tombol melayang "Tanya
+  TataSurat", hanya di halaman publik): asisten berbasis data situs
+  sendiri (bukan AI eksternal) yang bisa pencarian surat
+  masuk/keluar/distribusi/SK (termasuk menelusuri bulan lain tahun
+  terpilih), mengecek agenda/aula kosong per tanggal atau bulan,
+  kendaraan yang dipakai/tersedia, statistik/rekap, data terbaru,
+  pengumuman, dan cara login admin, dengan saran pertanyaan cepat.
+  Surat Rahasia tetap tersamar, foto distribusi privat dan data admin
+  tidak ditampilkan, dan kata sandi tidak pernah diminta/ditampilkan.
