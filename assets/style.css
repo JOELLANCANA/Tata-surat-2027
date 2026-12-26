@@ -1014,3 +1014,117 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .galeri-card,.galeri-btn{transition:none}
   .galeri-card:hover,.galeri-card:active,.galeri-btn:active{transform:none}
 }
+
+/* ===== Semua seksi landing: kecil, fleksibel, gaya timbul (palet UIN) ===== */
+.agenda-card,.agenda-col,.layanan-card,.announce,.sk-kartu,.stat,.tahun-bar{
+  border:1px solid #e3d3a8;border-radius:16px;
+  background:linear-gradient(165deg,#fffef9 0%,#fdf8ec 58%,#f5eedd 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 0 rgba(201,162,39,.16),
+    0 2px 4px rgba(23,32,27,.06),0 10px 22px rgba(0,77,46,.09)}
+.agenda-card{padding:14px}
+.agenda-summary{gap:6px;margin:.1rem 0 .6rem}
+.agenda-chip{padding:4px 10px;font-size:11.5px;
+  background:linear-gradient(180deg,#eef7ea,#ddefdc);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 2px 6px rgba(0,77,46,.10)}
+.cal-head{gap:6px;margin:8px 0}
+.cal-head .btn{min-height:38px;padding:6px 12px;border-radius:11px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,122,61,.14),0 3px 8px rgba(0,77,46,.10)}
+.calendar{gap:5px}
+.cal-dow{font-size:11px;padding:1px 0 4px}
+.cal-day{min-height:48px;border-radius:11px;padding:5px 2px 4px;border:1px solid #eadfc4;
+  background:linear-gradient(170deg,#fffef9,#faf3e0);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 0 rgba(201,162,39,.14),
+    0 2px 5px rgba(23,32,27,.06);
+  transition:transform .15s ease,box-shadow .15s ease}
+.cal-day:hover{transform:translateY(-2px);box-shadow:inset 0 1px 0 #fff,0 6px 14px rgba(0,77,46,.14)}
+.cal-day:active{transform:translateY(1px) scale(.98);box-shadow:inset 0 2px 5px rgba(0,77,46,.15)}
+.cal-day .num{font-size:13px}
+.cal-day.today{outline:none;border-color:var(--uin-hijau,#007a3d);
+  background:linear-gradient(170deg,#eef8ec,#d8ecd2);
+  box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(0,122,61,.5),0 5px 12px rgba(0,77,46,.16)}
+.cal-day.holiday{background:linear-gradient(170deg,#fff7f5,#fbe9e6)}
+.cal-count{font-size:9.5px;line-height:15px;min-width:15px;padding:0 4px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 1px 3px rgba(0,77,46,.25)}
+.cal-legend{font-size:11.5px;margin-bottom:6px}
+.daftar-libur{font-size:12.5px;line-height:1.6;margin-top:8px}
+.agenda-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:12px}
+.agenda-col{padding:12px}
+.agenda-col h3{font-size:14px;margin:0 0 8px;color:var(--uin-hijau-tua,#004d2e)}
+.agenda-list{gap:7px}
+.agenda-item{gap:1px;font-size:12.5px;line-height:1.45;padding-bottom:7px}
+.agenda-item strong{font-size:13px}
+/* Filter & pencarian ringkas timbul */
+.controls{gap:8px}
+.controls label{font-size:12.5px;gap:3px}
+.controls input,.controls select{min-height:42px;padding:8px 11px;border-radius:11px;font-size:14.5px;
+  background:linear-gradient(180deg,#fff,#fdfaf1);border-color:#dccfae;
+  box-shadow:inset 0 2px 4px rgba(23,32,27,.05),inset 0 -1px 0 rgba(255,255,255,.9),0 2px 6px rgba(0,77,46,.06)}
+.tabs{gap:7px;margin:10px 0}
+.tab{min-height:40px;padding:7px 14px;font-size:13.5px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 3px 8px rgba(0,77,46,.08)}
+.sk-bulan-ringkas{gap:7px}
+.sk-chip{min-height:34px;padding:6px 12px;font-size:12px;
+  background:linear-gradient(180deg,#fffef9,#faf3e0);
+  box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(201,162,39,.16),0 3px 8px rgba(0,77,46,.08)}
+.sk-chip:active{transform:translateY(1px)}
+/* Kartu SK buka-tutup ringkas */
+.sk-kartu-list{gap:9px}
+.sk-kartu{overflow:hidden}
+.sk-kartu.terbuka{border-color:var(--uin-hijau,#007a3d);
+  box-shadow:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(0,122,61,.4),0 12px 26px rgba(0,77,46,.15)}
+.sk-kartu-kepala{gap:4px;padding:12px 13px}
+.sk-kartu-kepala:hover{background:linear-gradient(165deg,#f4fbf2,#e9f4e4)}
+.sk-kartu-meta{gap:6px}
+.sk-kartu-tgl{font-size:11.5px}
+.sk-kartu-judul{font-size:14px;line-height:1.4}
+.sk-kartu-nomor{font-size:12px}
+.sk-kartu-aksi{font-size:12px;margin-top:1px}
+.sk-kartu-isi-dalam{padding:0 13px;font-size:13.5px;line-height:1.55}
+.sk-kartu.terbuka .sk-kartu-isi-dalam{padding-bottom:13px}
+.sk-kartu .sk-pdf-btn{gap:8px}
+.sk-kartu .sk-pdf-btn .btn{min-height:40px;border-radius:11px;font-size:13.5px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,77,46,.18),0 4px 10px rgba(0,77,46,.14)}
+/* Riwayat & Distribusi */
+.table-wrap{border-radius:16px;border:1px solid #e3d3a8;
+  box-shadow:inset 0 1px 0 #fff,0 10px 22px rgba(0,77,46,.08)}
+.paginasi{padding:12px 0 2px;gap:8px;font-size:13px}
+.paginasi-btn{gap:10px}
+.paginasi-btn .btn{min-height:40px;padding:7px 14px;border-radius:11px;font-size:13.5px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -2px 0 rgba(0,122,61,.14),0 3px 9px rgba(0,77,46,.10)}
+/* Layanan, Pengumuman, Informasi, statistik */
+.layanan-grid{gap:12px}
+.layanan-card{padding:16px}
+.layanan-ikon{width:42px;height:42px;border-radius:13px;font-size:19px;margin-bottom:10px;
+  box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(0,122,61,.16),0 4px 10px rgba(0,77,46,.12)}
+#pengumumanList{gap:12px}
+.announce{padding:14px}
+.announce h3{font-size:15px}
+.announce p{font-size:13.5px;line-height:1.55}
+.info-grid{gap:18px}
+.stat{padding:10px 12px}
+@media(max-width:820px){
+  main.container>.band{padding:20px 14px}
+  .section-title{font-size:19px}
+  .agenda-card{padding:12px}
+  .cal-day{min-height:44px;border-radius:10px}
+  .agenda-cols{grid-template-columns:1fr;gap:9px}
+  .agenda-col{padding:11px 12px}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .controls .kontrol-cari{grid-column:1/-1}
+  .controls input,.controls select{min-height:42px}
+  .publik-table tbody,.sk-table tbody{gap:9px}
+  .publik-table tbody tr,.sk-table tbody tr{gap:4px;padding:12px 13px;border-radius:15px;
+    border:1px solid #e3d3a8;background:linear-gradient(165deg,#fffef9,#faf3e0);
+    box-shadow:inset 0 1px 0 #fff,inset 0 -2px 0 rgba(201,162,39,.15),0 8px 18px rgba(0,77,46,.09)}
+  .publik-table td,.sk-table td{font-size:13px;line-height:1.5}
+  .sel-utama strong{font-size:14px;line-height:1.4}
+  .sel-tgl{font-size:11px!important}
+  .layanan-card{padding:14px}
+  .announce{padding:13px}
+  .sk-kartu-kepala{padding:11px 12px}
+}
+@media(max-width:359px){.cal-day{min-height:42px}}
+@media (prefers-reduced-motion:reduce){
+  .cal-day{transition:none}
+  .cal-day:hover,.cal-day:active,.sk-chip:active{transform:none}
+}
