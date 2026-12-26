@@ -581,3 +581,16 @@ perbedaan yang perlu diketahui:
   sekaligus `pengaturan.fotoInformasi`, sehingga bekerja dengan backend
   lama tanpa tempel `Code.gs` baru; backend baru menolak perubahan
   `fotoInformasi`/record khusus dari peran selain Super Admin.
+
+- Notifikasi real-time distribusi diterima (27 Des 2026): polling landing
+  dipercepat ke 45 detik; distribusi bulan berjalan yang baru berstatus
+  Diterima/Selesai memunculkan banner meluncur di bagian atas landing
+  page (perihal/nomor ringkas, penerima/instansi, waktu, tombol tutup,
+  hilang otomatis 9 detik, antre bila beberapa sekaligus, sisanya
+  diringkas). Data pertama menjadi garis dasar sehingga data lama tidak
+  dinotifikasikan, kunci yang sudah dilihat diingat di perangkat
+  (localStorage) agar tidak berulang, surat Rahasia tersamar, dan
+  foto/lampiran privat tidak ditampilkan. Karena APK memuat situs live,
+  notifikasi yang sama tampil di APK saat aplikasi terbuka; notifikasi
+  saat aplikasi tertutup (push Android) butuh layanan push terpisah dan
+  belum termasuk.

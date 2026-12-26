@@ -91,7 +91,14 @@ const state = {
   memuatAgenda: false,
   heroFotoSig: "",
   heroSlideIdx: 0,
-  heroSlideTimer: null
+  heroSlideTimer: null,
+  infoFotoSig: "",
+  notifDistBaseline: false, // data pertama = garis dasar, tidak dinotifikasikan
+  notifDistAntrean: [],
+  notifDistAktif: false,
+  notifDistTimer: null,
+  notifDistCekTerakhir: 0,
+  notifDistMemuat: false
 };
 /* Landing page: hanya 3 data terbaru tampil per halaman (surat masuk,
    surat keluar, distribusi, SK); selebihnya lewat tombol Next/Prev.
@@ -219,6 +226,100 @@ let toastTimer;
 function toast(msg, isError) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (isError ? " error" : ""); t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+/* ---------- Notifikasi real-time distribusi diterima ----------
+   Banner meluncur di bagian atas landing page (juga tampil di APK
+   karena APK memuat situs live) bila ada distribusi bulan berjalan
+   yang baru berstatus Diterima/Selesai sejak polling sebelumnya.
+   Data pertama yang termuat menjadi garis dasar (tidak dibanjiri
+   notifikasi lama), kunci yang sudah dilihat diingat di perangkat
+   (localStorage) agar tidak berulang, surat Rahasia tersamar, dan
+   foto/lampiran privat tidak pernah ditampilkan. Notifikasi saat
+   aplikasi tertutup (push Android) butuh layanan push terpisah. */
+const NOTIF_DIST_KEY = "tatasurat_notif_distribusi_v1";
+const kunciNotifDist = r => String(r.id || (r.nomorSurat + "|" + r.namaPenerima + "|" + r.tanggal)) +
+  "|" + String(r.status || "").toLowerCase();
+const distribusiDiterima = r => ["diterima", "selesai"].includes(String(r.status || "").trim().toLowerCase());
+function bacaNotifDistTerlihat() {
+  try { const v = JSON.parse(localStorage.getItem(NOTIF_DIST_KEY) || "[]");
+    return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); }
+}
+function simpanNotifDistTerlihat(set) {
+  try { localStorage.setItem(NOTIF_DIST_KEY, JSON.stringify(Array.from(set).slice(-300))); } catch (e) {}
+}
+function deteksiNotifikasiDistribusi(rows, bulanDist) {
+  if (bulanDist !== bulanIni()) return [];
+  const diterima = (rows || []).filter(distribusiDiterima);
+  const terlihat = bacaNotifDistTerlihat();
+  if (!state.notifDistBaseline) {
+    diterima.forEach(r => terlihat.add(kunciNotifDist(r)));
+    simpanNotifDistTerlihat(terlihat);
+    state.notifDistBaseline = true;
+    return [];
+  }
+  const baru = diterima.filter(r => !terlihat.has(kunciNotifDist(r)));
+  if (!baru.length) return [];
+  baru.forEach(r => terlihat.add(kunciNotifDist(r)));
+  simpanNotifDistTerlihat(terlihat);
+  /* Antre maksimal 5 banner; sisanya diringkas satu banner. */
+  const tampil = baru.slice(0, 5);
+  state.notifDistAntrean.push.apply(state.notifDistAntrean, tampil);
+  if (baru.length > tampil.length)
+    state.notifDistAntrean.push({ ringkasan: baru.length - tampil.length });
+  tampilNotifikasiDistribusi();
+  return baru;
+}
+function tampilNotifikasiDistribusi() {
+  const wadah = $("#notifDistribusi");
+  if (!wadah || state.notifDistAktif || !state.notifDistAntrean.length) return;
+  const item = state.notifDistAntrean.shift();
+  state.notifDistAktif = true;
+  let judul, rincian, meta;
+  if (item.ringkasan) {
+    judul = item.ringkasan + " distribusi lain berhasil diterima";
+    rincian = "Lihat Riwayat Distribusi untuk rinciannya.";
+    meta = "";
+  } else {
+    const rahasia = isRahasia(item) || String(item.sifatSurat || "").toLowerCase() === "rahasia";
+    judul = rahasia ? "Surat rahasia berhasil diterima" : "Surat berhasil diterima";
+    rincian = rahasia ? "Distribusi surat rahasia telah diantar dan diterima."
+      : (item.judulSurat || item.nomorSurat || "Surat") +
+        (item.namaPenerima ? " — diterima " + item.namaPenerima : "") +
+        (item.instansiPenerima ? " · " + item.instansiPenerima : "");
+    meta = [rahasia ? "" : item.nomorSurat,
+      item.updatedAt ? waktuIndo(item.updatedAt) : (item.tanggal ? tglSingkat(item.tanggal) : "")]
+      .filter(Boolean).join(" · ");
+  }
+  wadah.innerHTML = '<div class="notif-dist-kartu" role="status">' +
+    '<span class="notif-dist-ikon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5"/></svg></span>' +
+    '<span class="notif-dist-teks"><strong>' + esc(judul) + "</strong>" +
+    "<span>" + esc(rincian) + "</span>" +
+    (meta ? '<small>' + esc(meta) + "</small>" : "") + "</span>" +
+    '<button type="button" class="notif-dist-tutup" aria-label="Tutup notifikasi">×</button></div>';
+  const tutup = () => {
+    clearTimeout(state.notifDistTimer);
+    wadah.innerHTML = "";
+    state.notifDistAktif = false;
+    tampilNotifikasiDistribusi();
+  };
+  wadah.querySelector(".notif-dist-tutup").addEventListener("click", tutup);
+  state.notifDistTimer = setTimeout(tutup, 9000);
+}
+/* Bila pengguna sedang membuka arsip bulan lain, distribusi bulan
+   berjalan tetap dicek berkala (lebih jarang) agar notifikasi tidak
+   terlewat, tanpa membebani backend lama. */
+async function cekDistribusiTerkini() {
+  if (DEMO || state.notifDistMemuat || document.hidden || $("#landing").hidden) return;
+  if (($("#distribusiBulan") || {}).value === bulanIni()) return;
+  if (Date.now() - state.notifDistCekTerakhir < 85000) return;
+  state.notifDistCekTerakhir = Date.now();
+  state.notifDistMemuat = true;
+  try {
+    const data = await api("publicData", { tahun: new Date().getFullYear(),
+      bulan: bulanIni(), bulanDistribusi: bulanIni() });
+    deteksiNotifikasiDistribusi(data.distribusi || [], bulanIni());
+  } catch (e) { /* polling berikutnya mencoba lagi */ }
+  finally { state.notifDistMemuat = false; }
 }
 function openModal(title, bodyHtml, footHtml, wide) {
   if (!String(title || "").trim() && !String(bodyHtml || "").trim()) return;
@@ -1648,11 +1749,13 @@ async function loadPublik(opsi) {
     const hasil = await Promise.all(janji);
     const data = hasil[0];
     if (hasil[1]) data.distribusi = hasil[1].distribusi || [];
+    deteksiNotifikasiDistribusi(data.distribusi || [], bulanDist);
     const sig = JSON.stringify([tahun, bulan, bulanDist, data.statistik, data.statistikTotal, data.daftarTahun,
       data.rekapTahunan, data.ringkasanBulan,
       (data.suratMasuk || []).length, (data.suratKeluar || []).length,
       (data.distribusi || []).length, (data.arsipSk || []).length, data.sinkronisasi,
-      (data.suratMasuk || [])[0], (data.distribusi || [])[0], (data.arsipSk || [])[0], data.pengumuman]);
+      (data.suratMasuk || [])[0], (data.distribusi || [])[0], (data.arsipSk || [])[0], data.pengumuman,
+      (data.distribusi || []).map(r => String(r.id || "") + ":" + String(r.status || "")).join(",")]);
     simpanCachePublik(tahun, bulan, bulanDist, data);
     if (tahun !== state.tahunTerpilih) {
       /* Pengguna mengganti tahun saat permintaan berjalan: jangan timpa
@@ -1683,14 +1786,16 @@ async function loadPublik(opsi) {
     else setTimeout(jalan, 600);
   }
 }
-/* Real-time: perbarui diam-diam tiap 60 detik saat tab terlihat dan
-   setiap kali pengguna kembali ke tab, tanpa memuat ulang halaman. */
+/* Real-time: perbarui diam-diam tiap 45 detik saat tab terlihat dan
+   setiap kali pengguna kembali ke tab, tanpa memuat ulang halaman.
+   Polling ini juga yang mendeteksi distribusi baru diterima untuk
+   banner notifikasi di atas landing page (dan di APK). */
 setInterval(() => {
-  if (!document.hidden && !$("#landing").hidden && !DEMO) loadPublik({ senyap: true });
+  if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
   if (!document.hidden && !$("#landing").hidden) loadAgenda(false);
-}, 60000);
+}, 45000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !$("#landing").hidden && !DEMO) loadPublik({ senyap: true });
+  if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
 });
 /* Kalender agenda */
 function renderDaftarLibur() {
