@@ -65,6 +65,7 @@ const state = {
   editId: {},          // collection -> id yang sedang diedit
   suratDistribusiAktif: null,
   halaman: { riwayat: 1, distribusi: 1, sk: 1 },
+  skTerbuka: "",        // id kartu SK landing yang sedang terbuka (accordion)
   publikBulan: "",
   publikSig: "",
   memuatPublik: false,
@@ -620,6 +621,7 @@ function tombolTampilSemua(kunci, batas, total) {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-halaman]"); if (!b || b.disabled) return;
   const [kunci, arah] = b.dataset.halaman.split(":");
+  if (kunci === "sk") state.skTerbuka = "";
   state.halaman[kunci] = Math.max(1, (state.halaman[kunci] || 1) + Number(arah));
   ({ riwayat: renderRiwayat, distribusi: renderDistribusiPublik, sk: renderSkPublik })[kunci]();
   const seksi = { riwayat: "#riwayat", distribusi: "#distribusi-publik", sk: "#arsip-sk" }[kunci];
@@ -671,6 +673,65 @@ function tautanUnduhPdf(url) {
   const m = String(url || "").match(/drive\.google\.com\/file\/d\/([^/]+)/);
   return m ? "https://drive.google.com/uc?export=download&id=" + m[1] : url;
 }
+/* Arsip SK model kartu buka-tutup (accordion) saja, semua ukuran layar:
+   kartu tertutup ringkas (tanggal, kategori, judul, nomor), diketuk
+   membuka rincian lengkap + tombol PDF di kartu yang sama, diketuk lagi
+   menutup. Hanya satu kartu terbuka dalam satu daftar agar rapi. */
+let skKartuSeq = 0;
+function kartuSkHtml(r, opsi) {
+  opsi = opsi || {};
+  const idRincian = "sk-rincian-" + (++skKartuSeq);
+  const terbuka = !!opsi.terbuka;
+  const ukuran = formatUkuranBerkas(r.ukuranBerkas || r.ukuran || r.fileSize || r.size);
+  const ket = r.keterangan || r.catatan || "";
+  const baris = (label, nilai) => nilai
+    ? '<div class="sk-rincian-baris"><dt>' + label + '</dt><dd>' + nilai + "</dd></div>" : "";
+  return '<article class="sk-kartu' + (terbuka ? " terbuka" : "") + '" data-sk-kartu="' + esc(r.id || "") + '">' +
+    '<h3 class="sk-kartu-judul-wrap"><button type="button" class="sk-kartu-kepala" data-sk-toggle aria-expanded="' +
+      (terbuka ? "true" : "false") + '" aria-controls="' + idRincian + '">' +
+      '<span class="sk-kartu-meta"><span class="sk-kartu-tgl">' + tglSingkat(r.tanggalSk) + "</span>" +
+      (r.kategori ? '<span class="badge">' + esc(r.kategori) + "</span>" : "") + "</span>" +
+      '<span class="sk-kartu-judul">' + esc(r.judul || "(tanpa judul)") + "</span>" +
+      '<span class="sk-kartu-nomor mono">Nomor: ' + esc(r.nomorSk || "—") + "</span>" +
+      '<span class="sk-kartu-aksi"><span class="sk-kartu-label">' + (terbuka ? "Tutup rincian" : "Lihat rincian") +
+      '</span><span class="sk-kartu-chevron" aria-hidden="true"></span></span>' +
+    "</button></h3>" +
+    '<div class="sk-kartu-isi" id="' + idRincian + '"><div class="sk-kartu-isi-dalam">' +
+      '<dl class="sk-rincian">' +
+        baris("Judul SK", esc(r.judul || "—")) +
+        baris("Nomor SK", '<span class="mono">' + esc(r.nomorSk || "—") + "</span>") +
+        baris("Tanggal SK", esc(tglIndo(r.tanggalSk))) +
+        baris("Kategori", esc(r.kategori || "—")) +
+        baris("Penandatangan", esc(r.penandatangan || "—")) +
+        baris("Keterangan", ket ? esc(ket) : "") +
+        baris("Ukuran berkas", ukuran ? esc(ukuran) : "") +
+      "</dl>" +
+      (r.pdfUrl
+        ? '<span class="sk-pdf-btn"><a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' +
+          '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>'
+        : '<p class="muted small">Berkas PDF belum tersedia.</p>') +
+      (opsi.aksiHtml || "") +
+    "</div></div></article>";
+}
+document.addEventListener("click", e => {
+  const btn = e.target.closest("[data-sk-toggle]"); if (!btn) return;
+  const kartu = btn.closest(".sk-kartu"); if (!kartu) return;
+  const daftar = kartu.closest(".sk-kartu-list") || document;
+  const akanTerbuka = !kartu.classList.contains("terbuka");
+  $$(".sk-kartu.terbuka", daftar).forEach(k => {
+    k.classList.remove("terbuka");
+    const b = $("[data-sk-toggle]", k);
+    if (b) { b.setAttribute("aria-expanded", "false"); const l = $(".sk-kartu-label", b); if (l) l.textContent = "Lihat rincian"; }
+  });
+  if (akanTerbuka) {
+    kartu.classList.add("terbuka");
+    btn.setAttribute("aria-expanded", "true");
+    const l = $(".sk-kartu-label", btn); if (l) l.textContent = "Tutup rincian";
+  }
+  /* Ingat kartu landing yang terbuka agar polling tidak menutupnya;
+     ganti halaman/filter mengosongkan ingatan ini. */
+  if (kartu.closest("#skList")) state.skTerbuka = akanTerbuka ? (kartu.dataset.skKartu || "") : "";
+});
 function renderSkPublik() {
   const data = state.publik; if (!data) return;
   const semua = (data.arsipSk || []).slice().sort((a, b) => String(b.tanggalSk || "").localeCompare(String(a.tanggalSk || "")));
@@ -689,7 +750,7 @@ function renderSkPublik() {
       bulanUrut.map(ym => '<button type="button" class="sk-chip' + (bulan === ym ? " active" : "") + '" data-sk-bulan="' + ym + '">' +
         NAMA_BULAN[Number(ym.slice(5, 7)) - 1] + " " + ym.slice(0, 4) + " <strong>" + perBulan[ym].toLocaleString("id-ID") + " SK</strong></button>").join("");
     $$("#skBulanRingkas [data-sk-bulan]").forEach(b => b.addEventListener("click", () => {
-      $("#skBulan").value = b.dataset.skBulan; state.halaman.sk = 1; renderSkPublik();
+      $("#skBulan").value = b.dataset.skBulan; state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik();
     }));
   }
   let rows = semua;
@@ -707,17 +768,9 @@ function renderSkPublik() {
     Math.min(rows.length, batasS.awal + BARIS_PER_HALAMAN).toLocaleString("id-ID") + " dari " + rows.length.toLocaleString("id-ID") +
     " SK" + (rows.length !== semua.length ? " (hasil saringan dari " + semua.length.toLocaleString("id-ID") + " SK terarsip)" : " terarsip") +
     " · halaman " + batasS.hal + " dari " + batasS.totalHalaman + " · terbaru lebih dulu";
-  $("#skList").innerHTML = "<table class=\"sk-table\"><thead><tr><th>Tgl SK</th><th>Surat Keputusan</th><th>Penandatangan</th><th>Berkas PDF</th></tr></thead><tbody>" +
-    batasS.tampil.map(r => {
-      const ukuran = formatUkuranBerkas(r.ukuranBerkas || r.ukuran || r.fileSize || r.size);
-      return '<tr><td class="sel-tgl" data-label="Tanggal SK">' + tglSingkat(r.tanggalSk) + '</td><td class="sel-utama" data-label="Surat Keputusan"><strong>' + esc(r.judul) + "</strong><span class='meta-baris muted small mono'>Nomor: " + esc(r.nomorSk) + "</span>" +
-      (r.kategori ? " <span class='badge'>" + esc(r.kategori) + "</span>" : "") + "</td>" +
-      '<td class="sel-pihak" data-label="Penandatangan">' + esc(r.penandatangan || "—") + '</td><td class="sel-berkas" data-label="Berkas PDF">' +
-      (r.pdfUrl ? '<span class="sk-pdf-btn"><a class="btn btn-primary btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Lihat PDF</a>' +
-        '<a class="btn btn-outline btn-sm" href="' + esc(tautanUnduhPdf(r.pdfUrl)) + '" target="_blank" rel="noopener">Unduh</a></span>' +
-        (ukuran ? '<span class="muted small sk-ukuran">' + esc(ukuran) + "</span>" : "") : '<span class="muted">—</span>') + "</td></tr>";
-    }).join("") +
-    "</tbody></table>" + tombolTampilSemua("sk", batasS, rows.length);
+  $("#skList").innerHTML = '<div class="sk-kartu-list">' +
+    batasS.tampil.map(r => kartuSkHtml(r, { terbuka: !!state.skTerbuka && String(r.id || "") === state.skTerbuka })).join("") +
+    "</div>" + tombolTampilSemua("sk", batasS, rows.length);
 }
 function formatUkuranBerkas(v) {
   if (v == null || v === "") return "";
@@ -2273,11 +2326,11 @@ async function viewSk(main) {
     const info = $("#dskInfo");
     if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " SK " +
       (tahun ? "tahun " + tahun : "semua tahun") + " · terbaru lebih dulu.";
-    $("#dskList").innerHTML = list.length
-      ? "<table><thead><tr><th>Tgl SK</th><th>Nomor SK</th><th>Judul</th><th>Kategori</th><th>Berkas</th>" + (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
-        list.map(r => "<tr><td>" + tglSingkat(r.tanggalSk) + "</td><td>" + esc(r.nomorSk) + "</td><td>" + esc(r.judul) + "</td><td>" + esc(r.kategori || "-") + "</td><td>" +
-          (r.pdfUrl ? '<a class="btn btn-outline btn-sm" href="' + esc(r.pdfUrl) + '" target="_blank" rel="noopener">Buka PDF</a>' : "—") + "</td>" +
-          (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") + "</tr>").join("") + "</tbody></table>"
+    const urut = list.slice().sort((a, b) => String(b.tanggalSk || "").localeCompare(String(a.tanggalSk || "")));
+    $("#dskList").innerHTML = urut.length
+      ? '<div class="sk-kartu-list">' + urut.map(r => kartuSkHtml(r, { aksiHtml: editable
+          ? '<div class="row-actions sk-kartu-kelola"><button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div>'
+          : "" })).join("") + "</div>"
       : '<div class="empty">Tidak ada arsip SK' + (tahun ? " tahun " + esc(tahun) : "") + '.</div>';
     $$("#dskList [data-edit]").forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("sk"); }));
     $$("#dskList [data-del]").forEach(b => b.addEventListener("click", () =>
@@ -2651,11 +2704,11 @@ function init() {
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });
   $("#riwayatCari").addEventListener("input", () => { state.halaman.riwayat = 1; renderRiwayat(); });
   $("#distribusiCari").addEventListener("input", () => { state.halaman.distribusi = 1; renderDistribusiPublik(); });
-  ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", () => { state.halaman.sk = 1; renderSkPublik(); }));
+  ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", () => { state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik(); }));
   /* Tahun SK adalah saringan lokal Arsip SK (bawaan mengikuti pemilih
      tahun global; "Semua tahun" hanya melonggarkan seksi ini). */
   $("#skTahun").addEventListener("change", () => {
-    state.halaman.sk = 1;
+    state.halaman.sk = 1; state.skTerbuka = "";
     if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
     $("#skBulan").value = "";
     renderSkPublik();

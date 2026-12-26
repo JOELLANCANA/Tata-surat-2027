@@ -798,3 +798,43 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .upload-bar{display:block;height:8px;border-radius:999px;background:var(--teal-soft,#e2f2ef);overflow:hidden}
 .upload-bar span{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#0c8a66,#0e9594);transition:width .25s}
 .upload-gagal{color:#b42318;font-weight:650}
+
+/* ===== Arsip SK: kartu buka-tutup (accordion), semua ukuran layar ===== */
+.sk-kartu-list{display:grid;gap:12px}
+.sk-kartu{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 10px rgba(15,60,55,.06);overflow:hidden}
+.sk-kartu.terbuka{border-color:var(--teal);box-shadow:0 8px 24px rgba(15,60,55,.12)}
+.sk-kartu-judul-wrap{margin:0;font-size:1rem}
+.sk-kartu-kepala{display:grid;gap:6px;width:100%;text-align:left;font:inherit;color:var(--ink);
+  background:linear-gradient(180deg,#fffdf7,#fff);border:0;padding:14px 16px;cursor:pointer;min-height:56px}
+.sk-kartu-kepala:hover{background:#f0fdfa}
+.sk-kartu-kepala:focus-visible{outline:3px solid var(--teal);outline-offset:-3px}
+.sk-kartu-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sk-kartu-tgl{font-size:.82rem;font-weight:700;color:var(--teal-dark);letter-spacing:.02em}
+.sk-kartu-judul{font-weight:700;line-height:1.45;overflow-wrap:break-word;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sk-kartu.terbuka .sk-kartu-judul{-webkit-line-clamp:unset}
+.sk-kartu-nomor{font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}
+.sk-kartu-aksi{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:.85rem;font-weight:700;color:var(--teal-dark)}
+.sk-kartu-chevron{width:9px;height:9px;border-right:2.5px solid var(--teal);border-bottom:2.5px solid var(--teal);
+  transform:rotate(45deg);transition:transform .28s ease;flex:none}
+.sk-kartu.terbuka .sk-kartu-chevron{transform:rotate(225deg)}
+.sk-kartu-isi{display:grid;grid-template-rows:0fr;visibility:hidden;
+  transition:grid-template-rows .32s ease,visibility 0s linear .32s}
+.sk-kartu.terbuka .sk-kartu-isi{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .32s ease}
+.sk-kartu-isi-dalam{overflow:hidden;min-height:0;padding:0 16px}
+.sk-kartu.terbuka .sk-kartu-isi-dalam{padding-bottom:16px}
+.sk-rincian{margin:0 0 14px;border-top:1px dashed var(--line)}
+.sk-rincian-baris{display:grid;grid-template-columns:140px 1fr;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.sk-rincian dt{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding-top:2px}
+.sk-rincian dd{margin:0;overflow-wrap:break-word}
+.sk-kartu .sk-pdf-btn{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sk-kartu .sk-pdf-btn .btn{min-height:48px;border-radius:12px}
+.sk-kartu-kelola{margin-top:12px}
+@media(max-width:820px){
+  .sk-kartu-kepala{padding:14px}
+  .sk-kartu-isi-dalam{padding-inline:14px}
+  .sk-rincian-baris{grid-template-columns:1fr;gap:2px}
+}
+@media (prefers-reduced-motion:reduce){
+  .sk-kartu-isi,.sk-kartu.terbuka .sk-kartu-isi,.sk-kartu-chevron{transition:none}
+}

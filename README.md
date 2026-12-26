@@ -537,6 +537,15 @@ perbedaan yang perlu diketahui:
   ganti tahun/bulan/filter kembali ke halaman pertama. Dashboard admin
   tetap menampilkan arsip lengkapnya untuk pengelolaan.
 
+- Arsip SK (landing page dan dashboard admin) memakai model **kartu
+  buka-tutup** saja: kartu tertutup ringkas (tanggal, kategori, judul,
+  nomor), diketuk membuka rincian lengkap (judul penuh, nomor, tanggal,
+  kategori, penandatangan, keterangan, ukuran berkas) beserta tombol
+  **Lihat PDF/Unduh** di kartu yang sama, diketuk lagi menutup; hanya
+  satu kartu terbuka dalam satu daftar, animasi halus dan menghormati
+  `prefers-reduced-motion`. Di dashboard, tombol Edit/Hapus (sesuai
+  peran) berada di dalam rincian kartu.
+
 - Upload foto hero dipercepat: foto dikompres di browser sebelum kirim
   (sisi terpanjang maks. 1600px, JPEG 0,82; foto kecil tidak diperbesar),
   kemajuan tampil per foto (mengompres → persen unggah → tersimpan),
