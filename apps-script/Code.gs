@@ -106,7 +106,7 @@ var COLLECTIONS = {
   },
   pengaturan: {
     sheet: 'Pengaturan',
-    fields: ['id', 'judul', 'subjudul', 'fotoHero', 'updatedAt']
+    fields: ['id', 'judul', 'subjudul', 'fotoHero', 'fotoInformasi', 'updatedAt']
   }
 };
 
@@ -623,9 +623,16 @@ function save_(token, payload) {
   // Foto hero hanya boleh diubah Super Admin, walau pengaturan umumnya
   // boleh ditulis semua peran.
   if (collection === 'pengaturan' &&
-      Object.prototype.hasOwnProperty.call(input, 'fotoHero') &&
+      (Object.prototype.hasOwnProperty.call(input, 'fotoHero') ||
+       Object.prototype.hasOwnProperty.call(input, 'fotoInformasi')) &&
       role !== 'super_admin') {
-    throw new Error('Foto hero hanya dapat diubah oleh Super Admin.');
+    throw new Error('Foto hero dan foto informasi hanya dapat diubah oleh Super Admin.');
+  }
+  // Record pengumuman khusus foto landing juga hanya Super Admin.
+  if (collection === 'pengumuman' && role !== 'super_admin' &&
+      ['[FOTO_HERO_TATASURAT]', '[FOTO_INFORMASI_TATASURAT]']
+        .indexOf(String(input.judul || '').trim()) !== -1) {
+    throw new Error('Foto landing page hanya dapat diubah oleh Super Admin.');
   }
   var record = normalizeRecord_(collection, input);
   var def = COLLECTIONS[collection];
@@ -882,6 +889,21 @@ function parseFotoHero_(v) {
   }).filter(function (x) { return /^https:\/\//.test(x.url); }).slice(0, 8);
 }
 
+/* Foto informasi landing (satu foto di atas footer) tersimpan sebagai
+   JSON di pengaturan.fotoInformasi: {url, keterangan}, hanya https. */
+function parseFotoInformasi_(v) {
+  var x = v;
+  if (typeof v === 'string') {
+    if (!v.trim()) return null;
+    try { x = JSON.parse(v); } catch (e) { x = v; }
+  }
+  if (Array.isArray(x)) x = x[0];
+  if (typeof x === 'string') x = { url: x, keterangan: '' };
+  var url = String((x && x.url) || '').trim();
+  if (!/^https:\/\//.test(url)) return null;
+  return { url: url, keterangan: String((x && x.keterangan) || '') };
+}
+
 function publicDataFresh_(payload) {
   payload = payload || {};
   var tahunDiminta = parseTahun_(payload.tahun);
@@ -1062,10 +1084,11 @@ function publicDataFresh_(payload) {
     ? {
         judul: pengaturanRows[0].judul || DEFAULT_PENGATURAN.judul,
         subjudul: pengaturanRows[0].subjudul || DEFAULT_PENGATURAN.subjudul,
-        fotoHero: parseFotoHero_(pengaturanRows[0].fotoHero)
+        fotoHero: parseFotoHero_(pengaturanRows[0].fotoHero),
+        fotoInformasi: parseFotoInformasi_(pengaturanRows[0].fotoInformasi)
       }
     : { judul: DEFAULT_PENGATURAN.judul, subjudul: DEFAULT_PENGATURAN.subjudul,
-        fotoHero: [] };
+        fotoHero: [], fotoInformasi: null };
 
   return {
     bulan: bulan,

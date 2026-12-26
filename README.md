@@ -569,3 +569,15 @@ perbedaan yang perlu diketahui:
   pengumuman, dan cara login admin, dengan saran pertanyaan cepat.
   Surat Rahasia tetap tersamar, foto distribusi privat dan data admin
   tidak ditampilkan, dan kata sandi tidak pernah diminta/ditampilkan.
+
+- Foto Informasi landing page (27 Des 2026): foto besar di bawah hero
+  (seksi Informasi Layanan, di atas footer) kini juga dapat diganti
+  khusus Super Admin lewat menu dashboard **Foto Hero & Informasi**,
+  bagian **Foto Informasi Landing Page**: satu foto utama, upload/ganti
+  dengan kompresi browser + progres + coba lagi (kategori `foto_hero`
+  yang sama), keterangan dapat diubah, Hapus mengembalikan foto bawaan
+  Baiturrahman senja. Tersimpan sebagai record pengumuman khusus
+  `[FOTO_INFORMASI_TATASURAT]` (disembunyikan dari daftar pengumuman)
+  sekaligus `pengaturan.fotoInformasi`, sehingga bekerja dengan backend
+  lama tanpa tempel `Code.gs` baru; backend baru menolak perubahan
+  `fotoInformasi`/record khusus dari peran selain Super Admin.

@@ -276,7 +276,7 @@ function seedDemo() {
       { id: "demo-r-2", nama: "Kepala UPT Perpustakaan", jabatan: "Kepala UPT", instansi: "UPT Perpustakaan", keterangan: "" },
       { id: "demo-r-3", nama: "Direktur Pascasarjana", jabatan: "Direktur", instansi: "Pascasarjana", keterangan: "" }
     ],
-    pengaturan: [{ id: "utama", judul: CFG.JUDUL || "Manajemen Tata Persuratan", subjudul: CFG.SUBJUDUL || "", fotoHero: "[]" }]
+    pengaturan: [{ id: "utama", judul: CFG.JUDUL || "Manajemen Tata Persuratan", subjudul: CFG.SUBJUDUL || "", fotoHero: "[]", fotoInformasi: "" }]
   };
 }
 function demoDb() {
@@ -336,7 +336,7 @@ function demoApi(action, payload) {
       tahun: tahun,
       daftarTahun: Array.from(new Set(Object.keys(ringkasanBulan).map(ym => Number(ym.slice(0, 4)))
         .concat([tahunBerjalan(), tahunBerjalan() - 1]))).sort((a, b) => b - a),
-      pengaturan: { judul: peng.judul || CFG.JUDUL, subjudul: peng.subjudul || CFG.SUBJUDUL, fotoHero: parseFotoHero(peng.fotoHero) },
+      pengaturan: { judul: peng.judul || CFG.JUDUL, subjudul: peng.subjudul || CFG.SUBJUDUL, fotoHero: parseFotoHero(peng.fotoHero), fotoInformasi: parseFotoInformasi(peng.fotoInformasi) },
       statistik: { suratMasuk: jumlah("masuk"), suratKeluar: jumlah("keluar"), distribusi: jumlah("distribusi"), sk: jumlah("sk") },
       statistikTotal: { suratMasuk: db.surat_masuk.length, suratKeluar: db.surat_keluar.length, distribusi: db.distribusi.length, sk: db.arsip_sk.length },
       rekapTahunan: { tahun: tahun, totalMasuk: jumlah("masuk"), totalKeluar: jumlah("keluar"),
@@ -520,10 +520,49 @@ function parseFotoHero(v) {
    tetap menerima pengaturan.fotoHero seperti sebelumnya. */
 const PENANDA_FOTO_HERO = "[FOTO_HERO_TATASURAT]";
 const adalahRecordFotoHero = p => !!p && String(p.judul || "").trim() === PENANDA_FOTO_HERO;
-const pengumumanTampil = rows => (rows || []).filter(p => !adalahRecordFotoHero(p));
+const pengumumanTampil = rows => (rows || []).filter(p => !adalahRecordFotoHero(p) && !adalahRecordFotoInformasi(p));
 function fotoHeroDariPengumuman(rows) {
   const rec = (rows || []).find(adalahRecordFotoHero);
   return rec ? parseFotoHero(rec.isi) : [];
+}
+/* Foto informasi (foto besar di bawah hero, di atas footer): satu foto
+   utama yang juga dikelola khusus Super Admin di menu Foto Hero,
+   bagian "Foto Informasi". Penyimpanannya meniru foto hero agar
+   bekerja dengan backend lama: record pengumuman khusus berpenanda
+   ini (disembunyikan dari semua daftar pengumuman) sekaligus
+   pengaturan.fotoInformasi untuk backend baru. Bila belum ada
+   unggahan, foto bawaan Baiturrahman senja yang tampil. */
+const FOTO_INFO_BAWAAN = { url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Meuseujid_Raya_Baiturrahman_.jpg/960px-Meuseujid_Raya_Baiturrahman_.jpg",
+  keterangan: "Arsip tertata, layanan terpercaya" };
+const PENANDA_FOTO_INFORMASI = "[FOTO_INFORMASI_TATASURAT]";
+const adalahRecordFotoInformasi = p => !!p && String(p.judul || "").trim() === PENANDA_FOTO_INFORMASI;
+function parseFotoInformasi(v) {
+  let x = v;
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (!t) return null;
+    try { x = JSON.parse(t); } catch (e) { x = t; }
+  }
+  if (Array.isArray(x)) x = x[0];
+  if (typeof x === "string") x = { url: x, keterangan: "" };
+  const url = String((x && x.url) || "").trim();
+  if (!/^(https:\/\/|data:image\/)/.test(url)) return null;
+  return { url: url, keterangan: String((x && x.keterangan) || "") };
+}
+function fotoInformasiDariPengumuman(rows) {
+  const rec = (rows || []).find(adalahRecordFotoInformasi);
+  return rec ? parseFotoInformasi(rec.isi) : null;
+}
+function renderInfoFoto(foto) {
+  const img = $("#infoFotoImg"), cap = $("#infoFotoCaption");
+  if (!img) return;
+  const f = parseFotoInformasi(foto) || FOTO_INFO_BAWAAN;
+  const sig = JSON.stringify(f);
+  if (sig === state.infoFotoSig) return; // polling: jangan muat ulang
+  state.infoFotoSig = sig;
+  img.src = urlFotoHero(f.url);
+  img.alt = f.keterangan || ("Foto " + NAMA_INSTANSI);
+  if (cap) { cap.textContent = f.keterangan || ""; cap.hidden = !f.keterangan; }
 }
 function urlFotoHero(url) {
   const u = String(url || "").trim();
@@ -1548,8 +1587,10 @@ function terapkanPublik(data, bulan, bulanDist, tahun) {
   const peng = data.pengaturan || {};
   const fotoDariPeng = parseFotoHero(peng.fotoHero);
   const fotoHeroAktif = fotoDariPeng.length ? fotoDariPeng : fotoHeroDariPengumuman(data.pengumuman);
-  data.pengaturan = Object.assign({}, peng, { fotoHero: fotoHeroAktif });
+  const fotoInfoAktif = parseFotoInformasi(peng.fotoInformasi) || fotoInformasiDariPengumuman(data.pengumuman);
+  data.pengaturan = Object.assign({}, peng, { fotoHero: fotoHeroAktif, fotoInformasi: fotoInfoAktif });
   renderHeroFoto(fotoHeroAktif);
+  renderInfoFoto(fotoInfoAktif);
   const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan");
   $("#heroJudul").textContent = judulTampil;
   $("#brandInstansi").textContent = NAMA_INSTANSI;
@@ -1756,7 +1797,7 @@ const VIEWS = [
   ["rekap-tahunan", "Rekap Tahunan", "ringkasan", null],
   ["pengumuman", "Pengumuman", "pengumuman", "pengumuman"],
   ["penerima", "Data Penerima", "penerima", "penerima"],
-  ["foto-hero", "Foto Hero", "galeri", null],
+  ["foto-hero", "Foto Hero & Informasi", "galeri", null],
   ["pengaturan", "Pengaturan", "pengaturan", "pengaturan"]
 ];
 function showDashboard() {
@@ -2607,11 +2648,16 @@ async function viewFotoHero(main) {
       esc(state.namaRole || ROLES[state.role] || "") + ") tidak dapat mengubah foto hero landing page.</div></section>";
     return;
   }
-  let peng = { judul: CFG.JUDUL || "", subjudul: CFG.SUBJUDUL || "", fotoHero: "[]" };
+  let peng = { judul: CFG.JUDUL || "", subjudul: CFG.SUBJUDUL || "", fotoHero: "[]", fotoInformasi: "" };
   try { const rows = await fetchList("pengaturan"); if (rows[0]) peng = rows[0]; } catch (e) { /* pakai config */ }
   let daftar = parseFotoHero(peng.fotoHero);
-  if (!daftar.length) {
-    try { daftar = fotoHeroDariPengumuman(await fetchList("pengumuman")); } catch (e) { /* abaikan */ }
+  let fotoInfo = parseFotoInformasi(peng.fotoInformasi);
+  if (!daftar.length || !fotoInfo) {
+    try {
+      const rowsPeng = await fetchList("pengumuman");
+      if (!daftar.length) daftar = fotoHeroDariPengumuman(rowsPeng);
+      if (!fotoInfo) fotoInfo = fotoInformasiDariPengumuman(rowsPeng);
+    } catch (e) { /* abaikan */ }
   }
   const gambar = pesan => {
     main.innerHTML =
@@ -2635,7 +2681,22 @@ async function viewFotoHero(main) {
             "</div></figure>").join("") + "</div>" +
           '<div class="form-actions"><button class="btn btn-primary" type="button" id="btnSimpanFotoHero">Simpan Urutan &amp; Keterangan</button></div>'
         : '<p class="empty">Belum ada foto unggahan; halaman depan menampilkan foto bawaan Baiturrahman.</p>') +
-      "</section>";
+      "</section>" +
+      '<section class="card"><h2 class="section-title">Foto Informasi Landing Page</h2>' +
+      '<p class="muted">Khusus <strong>Super Admin</strong>. Ini foto besar di bawah hero, di atas footer ' +
+      "(seksi Informasi Layanan) — berbeda dari Foto Hero di atas. Satu foto utama; unggah foto baru untuk menggantinya, " +
+      "keterangannya dapat diubah, dan Hapus mengembalikan foto bawaan Baiturrahman senja. Foto besar otomatis dikompres agar cepat.</p>" +
+      '<figure class="foto-hero-item"><img loading="lazy" src="' +
+      esc(urlFotoHero((fotoInfo || FOTO_INFO_BAWAAN).url)) + '" alt="">' +
+      '<figcaption class="muted small">' + (fotoInfo ? "Foto unggahan yang tampil sekarang." : "Foto bawaan yang tampil sekarang.") +
+      "</figcaption></figure>" +
+      '<div class="stack"><label>Keterangan foto<input id="fotoInfoKet" value="' +
+      esc(fotoInfo ? fotoInfo.keterangan : FOTO_INFO_BAWAAN.keterangan) + '" placeholder="Keterangan foto informasi"></label>' +
+      '<label>Ganti foto (pilih satu foto)<input type="file" id="fotoInfoFile" accept="image/*"></label>' +
+      '<div class="form-actions"><button class="btn btn-green" type="button" id="btnUploadFotoInfo">Upload &amp; Ganti</button>' +
+      '<button class="btn btn-primary" type="button" id="btnSimpanFotoInfo">Simpan Keterangan</button>' +
+      (fotoInfo ? '<button class="btn btn-outline" type="button" id="btnHapusFotoInfo">Hapus Foto</button>' : "") +
+      '</div><div id="fotoInfoProgres" aria-live="polite"></div></div></section>';
     const bacaKeterangan = () => $$("[data-foto-ket]", main).forEach(inp => {
       const i = Number(inp.dataset.fotoKet); if (daftar[i]) daftar[i].keterangan = inp.value.trim();
     });
@@ -2648,7 +2709,8 @@ async function viewFotoHero(main) {
       const hasilSimpan = await Promise.allSettled([
         api("save", { collection: "pengaturan", record: { id: "utama",
           judul: peng.judul || CFG.JUDUL || "", subjudul: peng.subjudul || CFG.SUBJUDUL || "",
-          fotoHero: JSON.stringify(daftar) } }),
+          fotoHero: JSON.stringify(daftar),
+          fotoInformasi: fotoInfo ? JSON.stringify(fotoInfo) : "" } }),
         api("save", { collection: "pengumuman", record: { id: "foto-hero-landing",
           judul: PENANDA_FOTO_HERO, isi: JSON.stringify(daftar),
           tanggal: hariIni(), aktif: true } })
@@ -2759,6 +2821,89 @@ async function viewFotoHero(main) {
       const t = daftar[i]; daftar[i] = daftar[i + d]; daftar[i + d] = t; gambar(""); };
     $$("[data-foto-naik]", main).forEach(b => b.addEventListener("click", () => geser(Number(b.dataset.fotoNaik), -1)));
     $$("[data-foto-turun]", main).forEach(b => b.addEventListener("click", () => geser(Number(b.dataset.fotoTurun), 1)));
+    /* --- Foto Informasi: satu foto, simpan dua jalur seperti hero --- */
+    const simpanInfo = async () => {
+      const hasilSimpan = await Promise.allSettled([
+        api("save", { collection: "pengaturan", record: { id: "utama",
+          judul: peng.judul || CFG.JUDUL || "", subjudul: peng.subjudul || CFG.SUBJUDUL || "",
+          fotoHero: JSON.stringify(daftar),
+          fotoInformasi: fotoInfo ? JSON.stringify(fotoInfo) : "" } }),
+        api("save", { collection: "pengumuman", record: { id: "foto-informasi-landing",
+          judul: PENANDA_FOTO_INFORMASI, isi: fotoInfo ? JSON.stringify(fotoInfo) : "",
+          tanggal: hariIni(), aktif: true } })
+      ]);
+      let tersimpan = null;
+      try { tersimpan = fotoInformasiDariPengumuman(await fetchList("pengumuman")); } catch (e) { /* cek pengaturan */ }
+      if (JSON.stringify(tersimpan || null) !== JSON.stringify(fotoInfo || null)) {
+        try {
+          const rows = await fetchList("pengaturan");
+          tersimpan = parseFotoInformasi(rows[0] && rows[0].fotoInformasi);
+        } catch (e) { /* tetap gagal di bawah */ }
+      }
+      if (JSON.stringify(tersimpan || null) !== JSON.stringify(fotoInfo || null)) {
+        const sebab = hasilSimpan.filter(h => h.status === "rejected")
+          .map(h => h.reason && h.reason.message).filter(Boolean).join("; ");
+        throw new Error("Foto informasi belum tersimpan di server" + (sebab ? " (" + sebab + ")" : "") +
+          ". Foto yang terunggah sudah ada di Drive; tekan Upload & Ganti lagi atau coba lagi sebentar.");
+      }
+      peng.fotoInformasi = fotoInfo ? JSON.stringify(fotoInfo) : "";
+      if (state.publik && state.publik.pengaturan) state.publik.pengaturan.fotoInformasi = fotoInfo;
+      renderInfoFoto(fotoInfo);
+    };
+    let berkasInfoGagal = null;
+    const unggahInfo = async file => {
+      const wadah = $("#fotoInfoProgres");
+      wadah.innerHTML = '<div class="upload-baris"><span class="upload-nama">' + esc(file.name) +
+        '</span><span class="upload-bar"><span></span></span>' +
+        '<span class="upload-status muted small">Menunggu…</span></div>';
+      const status = wadah.querySelector(".upload-status");
+      const bar = wadah.querySelector(".upload-bar span");
+      const setStatus = (teks, persen) => { status.textContent = teks; if (bar && persen != null) bar.style.width = persen + "%"; };
+      try {
+        if (!/^image\//.test(file.type)) throw new Error("bukan berkas gambar");
+        if (file.size > 25 * 1024 * 1024) throw new Error("lebih dari 25 MB");
+        setStatus("Mengompres " + formatUkuranSingkat(file.size) + "…", 5);
+        const kompres = await kompresFotoHero(file);
+        setStatus("Mengunggah " + formatUkuranSingkat(kompres.ukuranAkhir) +
+          (kompres.ukuranAkhir < kompres.ukuranAwal
+            ? " (dari " + formatUkuranSingkat(kompres.ukuranAwal) + ")" : "") + "… 0%", 10);
+        const up = await uploadFile(kompres.file, "foto_hero", persen =>
+          setStatus("Mengunggah… " + persen + "%", 10 + Math.round(persen * 0.85)));
+        const ket = $("#fotoInfoKet").value.trim();
+        fotoInfo = { url: up.url, keterangan: ket };
+        setStatus("Terunggah ✓ — menyimpan…", 97);
+        await simpanInfo();
+        setStatus("Tersimpan & tampil di landing page ✓", 100);
+        toast("Foto informasi tersimpan dan tampil di landing page.");
+        setTimeout(() => gambar(""), 1200);
+      } catch (err) {
+        berkasInfoGagal = file;
+        status.innerHTML = '<span class="upload-gagal">Gagal: ' + esc(err.message) + "</span> " +
+          '<button type="button" class="btn btn-outline btn-sm" id="btnCobaLagiFotoInfo">Coba lagi</button>';
+        const b = $("#btnCobaLagiFotoInfo");
+        if (b) b.addEventListener("click", () => unggahInfo(berkasInfoGagal));
+      }
+    };
+    $("#btnUploadFotoInfo").addEventListener("click", async e => {
+      const file = ($("#fotoInfoFile").files || [])[0];
+      if (!file) { toast("Pilih foto terlebih dahulu.", true); return; }
+      const btn = e.target; btn.disabled = true; btn.textContent = "Mengunggah…";
+      try { await unggahInfo(file); }
+      finally { btn.disabled = false; btn.textContent = "Upload & Ganti"; }
+    });
+    $("#btnSimpanFotoInfo").addEventListener("click", async e => {
+      const ket = $("#fotoInfoKet").value.trim();
+      fotoInfo = { url: (fotoInfo || FOTO_INFO_BAWAAN).url, keterangan: ket };
+      e.target.disabled = true;
+      try { await simpanInfo(); toast("Keterangan foto informasi tersimpan."); gambar(""); }
+      catch (err) { gambar(err.message); }
+    });
+    const btnHapusInfo = $("#btnHapusFotoInfo");
+    if (btnHapusInfo) btnHapusInfo.addEventListener("click", async () => {
+      fotoInfo = null;
+      try { await simpanInfo(); toast("Foto informasi dihapus; foto bawaan Baiturrahman tampil lagi."); gambar(""); }
+      catch (err) { gambar(err.message); }
+    });
   };
   gambar("");
 }
@@ -2796,7 +2941,11 @@ async function viewPengaturan(main) {
       /* Super Admin ikut mengirim fotoHero agar tidak terhapus; peran
          lain tidak mengirimnya (backend mempertahankan nilai lama dan
          menolak perubahan fotoHero dari peran selain Super Admin). */
-      if (state.role === "super_admin") record.fotoHero = JSON.stringify(parseFotoHero(peng.fotoHero));
+      if (state.role === "super_admin") {
+        record.fotoHero = JSON.stringify(parseFotoHero(peng.fotoHero));
+        const fi = parseFotoInformasi(peng.fotoInformasi);
+        record.fotoInformasi = fi ? JSON.stringify(fi) : "";
+      }
       await api("save", { collection: "pengaturan", record: record });
       toast("Pengaturan tersimpan.");
     } catch (err) { toast(err.message, true); }

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227a">
+<link rel="stylesheet" href="assets/style.css?v=20261227b">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -165,7 +165,7 @@
           <p class="muted">Bagian tata persuratan melayani pencatatan surat masuk, penerbitan nomor surat keluar, distribusi, serta penelusuran arsip. Setiap surat yang tercatat dapat ditelusuri melalui nomor agenda dan galeri arsip per bulan.</p>
           <p class="muted" id="arsipTercatat"></p>
           <div class="hero-cta"><button class="btn btn-primary" type="button" data-login-info>Masuk sebagai Admin →</button><a class="btn btn-outline" href="#agenda">Lihat Kalender Agenda</a></div></div>
-          <figure class="hero-photo info-photo"><img loading="lazy" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Meuseujid_Raya_Baiturrahman_.jpg/960px-Meuseujid_Raya_Baiturrahman_.jpg" alt="Kubah hitam Masjid Raya Baiturrahman Banda Aceh"><figcaption>Arsip tertata, layanan terpercaya</figcaption></figure>
+          <figure class="hero-photo info-photo" id="infoFoto"><img id="infoFotoImg" loading="lazy" decoding="async" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Meuseujid_Raya_Baiturrahman_.jpg/960px-Meuseujid_Raya_Baiturrahman_.jpg" alt="Kubah hitam Masjid Raya Baiturrahman Banda Aceh"><figcaption id="infoFotoCaption">Arsip tertata, layanan terpercaya</figcaption></figure>
         </div>
       </section>
     </main>
@@ -238,6 +238,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227a"></script>
+<script src="assets/app.js?v=20261227b"></script>
 </body>
 </html>
