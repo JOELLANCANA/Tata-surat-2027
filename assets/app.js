@@ -1509,8 +1509,8 @@ function renderGaleri() {
       '<div class="galeri-head"><strong>' + b.nama + "</strong>" +
       (total == null ? "" : '<span class="badge beige">' + total.toLocaleString("id-ID") + " surat</span>") + "</div>" +
       (total ? '<div class="galeri-bar"><span style="width:' + Math.min(100, Math.max(4, total / maks * 100)) + '%"></span></div>' : "") +
-      baris("Surat masuk", r.masuk) + baris("Surat keluar", r.keluar) + baris("Distribusi", r.distribusi) +
-      '<button type="button" class="btn btn-outline btn-sm galeri-btn" data-galeri="' + b.ym + '">Riwayat Surat</button></div>';
+      baris("Masuk", r.masuk) + baris("Keluar", r.keluar) + baris("Distribusi", r.distribusi) +
+      '<button type="button" class="btn btn-outline btn-sm galeri-btn" data-galeri="' + b.ym + '">Riwayat</button></div>';
   }).join("");
   const buka = ym => {
     $("#riwayatBulan").value = ym;
