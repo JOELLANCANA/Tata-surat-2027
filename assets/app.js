@@ -2299,12 +2299,12 @@ async function viewRekapTahunan(main) {
   }
 }
 /* Cetak: bukti tanda terima & laporan */
-function buktiHtml(jenis, r, labelRangkap) {
+function buktiHtml(jenis, r, labelRangkap, kelas) {
   const masuk = jenis === "surat_masuk";
   const baris = masuk
     ? [["Nomor Surat", r.nomorSurat], ["Tanggal Surat", tglIndo(r.tanggalSurat)], ["Tanggal Terima", tglIndo(r.tanggalTerima)], ["Pengirim", r.pengirim], ["Perihal", r.perihal], ["Ditujukan", r.ditujukan], ["Sifat", r.sifat], ["Status", r.status]]
     : [["Nomor Surat", r.nomorSurat], ["Tanggal Surat", tglIndo(r.tanggalSurat)], ["Tanggal Kirim", tglIndo(r.tanggalKirim)], ["Tujuan", r.tujuan], ["Perihal", r.perihal], ["Sifat", r.sifat], ["Status", r.status]];
-  return '<div class="bukti">' +
+  return '<div class="bukti' + (kelas ? " " + kelas : "") + '">' +
     '<div class="bukti-kop"><img src="' + LOGO + '" alt="Logo UIN Ar-Raniry"><div>' +
     "<h2>" + esc(NAMA_INSTANSI.toUpperCase()) + "</h2><p>Manajemen Tata Persuratan — Bagian Tata Usaha</p>" +
     '<p class="small">' + esc(labelRangkap) + "</p></div></div>" +
@@ -2313,17 +2313,36 @@ function buktiHtml(jenis, r, labelRangkap) {
     '<div class="ttd"><div><p>Banda Aceh, ' + tglIndo(hariIni()) + "</p><p>" + (masuk ? "Pengirim" : "Penerima") + '</p><div class="space"></div><p>( .................................... )</p></div>' +
     '<div><p>&nbsp;</p><p>Petugas Tata Persuratan</p><div class="space"></div><p>( .................................... )</p></div></div></div>';
 }
-function printHtml(html) {
-  $("#printArea").innerHTML = html;
+function printHtml(html, kelas) {
+  const area = $("#printArea");
+  area.className = kelas || "";
+  area.innerHTML = html;
   setTimeout(() => window.print(), 60);
 }
+/* Bukti terima A5 dobel: dua rangkap A5 melintang (210 x 148 mm)
+   ditumpuk dalam satu lembar A4 tegak, tinggal dipotong di tengah.
+   Rangkap 1 untuk pengirim/penerima, rangkap 2 untuk admin/arsip. */
+function buktiA5DobelHtml(jenis, record) {
+  return '<div class="bukti-a5-dobel">' +
+    buktiHtml(jenis, record, "Rangkap 1 — untuk pengirim/penerima", "bukti-a5") +
+    '<div class="cut-line cut-line-a5"><span>✂ garis potong</span></div>' +
+    buktiHtml(jenis, record, "Rangkap 2 — untuk admin / arsip", "bukti-a5") +
+    "</div>";
+}
 function showBukti(jenis, record) {
-  const dua = buktiHtml(jenis, record, "Rangkap 1 — untuk pengirim/penerima") +
+  const a5 = buktiA5DobelHtml(jenis, record);
+  const a4 = buktiHtml(jenis, record, "Rangkap 1 — untuk pengirim/penerima") +
     '<div class="cut-line"><span>✂ garis potong</span></div>' +
     buktiHtml(jenis, record, "Rangkap 2 — untuk admin / arsip");
-  openModal("Bukti Tanda Terima", dua,
-    '<button type="button" class="btn btn-primary" id="btnCetakBukti">Cetak (1 lembar A4, 2 rangkap)</button><button type="button" class="btn btn-outline" data-close-modal>Tutup</button>', true);
-  $("#btnCetakBukti").addEventListener("click", () => printHtml(dua));
+  openModal("Bukti Tanda Terima",
+    '<p class="muted small">Surat tersimpan. Cetak bukti tanda terima dobel ukuran A5 ' +
+    "(2 rangkap A5 melintang dalam 1 lembar A4 tegak, potong di garis tengah), " +
+    "atau tutup bila tidak perlu mencetak.</p>" + a5,
+    '<button type="button" class="btn btn-primary" id="btnCetakBuktiA5">Cetak Bukti Terima A5 Dobel</button>' +
+    '<button type="button" class="btn btn-outline" id="btnCetakBuktiA4">Cetak A4 (2 rangkap)</button>' +
+    '<button type="button" class="btn btn-outline" data-close-modal>Tidak mencetak</button>', true);
+  $("#btnCetakBuktiA5").addEventListener("click", () => printHtml(a5, "cetak-a5-dobel"));
+  $("#btnCetakBuktiA4").addEventListener("click", () => printHtml(a4));
 }
 function printLaporan(judul, headers, rows) {
   printHtml('<div class="bukti-kop"><img src="' + LOGO + '" alt=""><div><h2>' + esc(NAMA_INSTANSI.toUpperCase()) + "</h2><p>Manajemen Tata Persuratan</p></div></div>" +

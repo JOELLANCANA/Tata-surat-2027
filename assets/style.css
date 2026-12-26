@@ -1135,3 +1135,28 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .info-tanpa-foto{grid-template-columns:1fr}
 .info-tanpa-foto>div{max-width:46rem}
 .hero-slide[hidden],.info-photo[hidden]{display:none!important}
+
+/* Bukti tanda terima A5 dobel: 2 rangkap A5 melintang (210x148mm)
+   dalam 1 lembar A4 tegak, potong di tengah. Hemat tinta: aksen
+   hijau zamrud/emas tipis saja, latar putih. */
+.bukti-a5{padding:12px 14px;font-size:12.5px}
+.bukti-a5 .bukti-kop{gap:10px;padding-bottom:6px;margin-bottom:7px;border-bottom:3px double var(--uin-hijau,#007a3d)}
+.bukti-a5 .bukti-kop img{width:44px;height:44px}
+.bukti-a5 .bukti-kop h2{font-size:15px;color:var(--uin-hijau-tua,#004d2e)}
+.bukti-a5 .bukti-kop p{font-size:11.5px}
+.bukti-a5 h3{font-size:14px;margin:6px 0;color:var(--uin-hijau-tua,#004d2e)}
+.bukti-a5 th,.bukti-a5 td{padding:2px 5px;font-size:12.5px}
+.bukti-a5 th{width:132px;color:var(--uin-hijau-tua,#004d2e)}
+.bukti-a5 .ttd{margin-top:10px;gap:1.2rem}
+.bukti-a5 .ttd .space{height:44px}
+.bukti-a5 .ttd p{margin:2px 0}
+.cut-line-a5{margin:12px 0}
+@media print{
+  @page a5dobel{size:A4 portrait;margin:0}
+  #printArea.cetak-a5-dobel{page:a5dobel}
+  #printArea.cetak-a5-dobel .bukti-a5-dobel{display:flex;flex-direction:column;height:296mm}
+  #printArea.cetak-a5-dobel .bukti-a5{flex:1 1 0;height:148mm;box-sizing:border-box;overflow:hidden;padding:9mm 11mm;border:0}
+  #printArea.cetak-a5-dobel .cut-line-a5{margin:0;height:0;border-top:1.5px dashed #888}
+  #printArea.cetak-a5-dobel .cut-line-a5 span{font-size:9px;top:-7px}
+  #printArea.cetak-a5-dobel .bukti-kop{border-bottom-color:var(--uin-hijau,#007a3d)}
+}

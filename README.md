@@ -607,3 +607,14 @@ perbedaan yang perlu diketahui:
   dashboard — logout menghapus sesi dan cache admin. Data admin tidak
   ditampilkan sebelum login sah, dan cache daftar admin tidak disimpan
   ke localStorage.
+
+- Bukti terima A5 dobel (27 Des 2026): setelah petugas menekan
+  **Simpan Surat Masuk** (juga Surat Keluar) dan data tersimpan,
+  muncul opsi **Cetak Bukti Terima A5 Dobel**, **Cetak A4
+  (2 rangkap)**, atau **Tidak mencetak**. Cetakan A5 dobel berisi
+  2 rangkap A5 melintang (210x148 mm) dalam 1 lembar A4 tegak
+  dengan garis potong di tengah — rangkap 1 untuk
+  pengirim/penerima, rangkap 2 untuk admin/arsip — berkop logo
+  UIN Ar-Raniry, aksen hijau zamrud/emas hemat tinta, kolom tanda
+  tangan pengirim dan petugas. Cetak ulang tersedia dari tombol
+  **Bukti** di Arsip Surat Masuk/Keluar.
