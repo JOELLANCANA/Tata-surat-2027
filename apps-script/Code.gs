@@ -598,14 +598,17 @@ function list_(token, payload) {
   var rows = readCollection_(collection);
   var tahun = parseTahun_(payload.tahun);
   var bulan = parseBulanParam_(payload.bulan, tahun);
-  if (!tahun && !bulan) return rows;
-  if (collection === 'penerima' || collection === 'pengaturan') return rows;
-  return rows.filter(function (r) {
+  if (!tahun && !bulan) return { rows: rows, total: rows.length };
+  if (collection === 'penerima' || collection === 'pengaturan') {
+    return { rows: rows, total: rows.length };
+  }
+  var hasil = rows.filter(function (r) {
     var ym = monthOf_(tanggalAcuan_(collection, r));
     if (!ym) return false;
     if (bulan) return ym === bulan;
     return parseInt(ym.substring(0, 4), 10) === tahun;
   });
+  return { rows: hasil, total: hasil.length };
 }
 
 /**
@@ -717,8 +720,16 @@ function delete_(token, payload) {
     var headers = sheetHeaders_(sheet);
     var idCol = headers.indexOf('id');
     var values = sheet.getDataRange().getValues();
+    var judulCol = headers.indexOf('judul');
     for (var r = 1; r < values.length; r++) {
       if (String(values[r][idCol] || '') === id) {
+        // Record khusus foto landing tidak boleh dihapus peran selain
+        // Super Admin lewat menu pengumuman.
+        if (collection === 'pengumuman' && role !== 'super_admin' && judulCol !== -1 &&
+            ['[FOTO_HERO_TATASURAT]', '[FOTO_INFORMASI_TATASURAT]']
+              .indexOf(String(values[r][judulCol] || '').trim()) !== -1) {
+          throw new Error('Foto landing page hanya dapat diubah oleh Super Admin.');
+        }
         sheet.deleteRow(r + 1);
         invalidatePublicCache_();
         return { deleted: true, id: id, collection: collection };
@@ -1489,6 +1500,8 @@ function mapSuratKeluarBase44_(item) {
 
 function kunciSurat_(record) {
   var nomor = String(record.nomorSurat || '').trim().toLowerCase();
+  // Nomor murni angka: "096" dan "96" adalah surat yang sama.
+  if (/^\d+$/.test(nomor)) nomor = String(parseInt(nomor, 10));
   var tanggal = normalizeDate_(record.tanggalSurat || '');
   if (!nomor && !tanggal) return '';
   return nomor + '|' + tanggal;

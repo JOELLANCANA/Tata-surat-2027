@@ -2009,6 +2009,7 @@ const VIEWS = [
   ["arsip-distribusi", "Arsip Distribusi", "agenda", "distribusi"],
   ["sk", "Arsip SK", "sk", "arsip_sk"],
   ["rekap-tahunan", "Rekap Tahunan", "ringkasan", null],
+  ["agenda-kendaraan", "Agenda & Kendaraan", "agenda", null],
   ["pengumuman", "Pengumuman", "pengumuman", "pengumuman"],
   ["penerima", "Data Penerima", "penerima", "penerima"],
   ["foto-hero", "Foto Hero & Informasi", "galeri", null],
@@ -2026,7 +2027,7 @@ function showLanding() {
   loadPublik(); window.scrollTo(0, 0);
 }
 function renderDashNav() {
-  const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan"]], ["Kelola", ["pengumuman", "penerima", "foto-hero", "pengaturan"]]];
+  const grup = [["Utama", ["ringkasan"]], ["Input & Distribusi", ["masuk", "keluar", "distribusi"]], ["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan", "agenda-kendaraan"]], ["Kelola", ["pengumuman", "penerima", "foto-hero", "pengaturan"]]];
   const byId = {}; VIEWS.forEach(v => byId[v[0]] = v);
   const tombol = v => '<button type="button" data-view="' + v[0] + '" class="' + (state.dashView === v[0] ? "active" : "") + '">' + ICONS[v[2]] +
     "<span>" + esc(v[1]) + "</span>" + (v[3] && !canEdit(v[3]) ? '<span class="ro">lihat saja</span>' : "") + "</button>";
@@ -2036,7 +2037,7 @@ function renderDashNav() {
   $$("#dashNav [data-view]").forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.view)));
   /* Ponsel: nav bawah 5 item + sheet Lainnya bergrup Arsip/Kelola/Akun. */
   const bawah = [["ringkasan", "Ringkasan"], ["masuk", "Masuk"], ["keluar", "Keluar"], ["distribusi", "Distribusi"]];
-  const diLainnya = ["arsip-distribusi", "sk", "rekap-tahunan", "pengumuman", "penerima", "foto-hero", "pengaturan"].includes(state.dashView);
+  const diLainnya = ["arsip-distribusi", "sk", "rekap-tahunan", "agenda-kendaraan", "pengumuman", "penerima", "foto-hero", "pengaturan"].includes(state.dashView);
   const bottom = $("#dashBottomNav");
   if (bottom) {
     bottom.innerHTML = bawah.map(([id, label]) => { const v = byId[id]; return (
@@ -2046,7 +2047,7 @@ function renderDashNav() {
     const btnLain = $("#btnDashLainnya");
     if (btnLain) btnLain.addEventListener("click", bukaSheetLainnya);
   }
-  const sheetGrup = [["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan"]], ["Kelola", ["pengumuman", "penerima", "foto-hero", "pengaturan"]]];
+  const sheetGrup = [["Arsip", ["arsip-distribusi", "sk", "rekap-tahunan", "agenda-kendaraan"]], ["Kelola", ["pengumuman", "penerima", "foto-hero", "pengaturan"]]];
   const sheetBody = $("#dashSheetBody");
   if (sheetBody) {
     sheetBody.innerHTML = sheetGrup.map(g =>
@@ -2092,7 +2093,7 @@ function fetchList(collection, cari, bulan, tahun, limit) {
     const janji = api("list", { collection: collection, cari: cari || "", bulan: bulan || "",
       tahun: tahun ? Number(tahun) : "", limit: limit || 500 })
       .then(data => {
-        const rows = data.rows || [];
+        const rows = Array.isArray(data) ? data : (data.rows || []);
         cacheListAdmin.set(kunci, { rows: rows, waktu: Date.now(), janji: null });
         state.cache[collection] = rows;
         return rows;
@@ -2175,6 +2176,7 @@ async function renderDashView(view) {
     else if (view === "arsip-distribusi") await viewArsipDistribusi(main);
     else if (view === "sk") await viewSk(main);
     else if (view === "rekap-tahunan") await viewRekapTahunan(main);
+    else if (view === "agenda-kendaraan") await viewAgendaKendaraan(main);
     else if (view === "pengumuman") await viewPengumuman(main);
     else if (view === "penerima") await viewPenerima(main);
     else if (view === "foto-hero") await viewFotoHero(main);
@@ -2212,7 +2214,7 @@ function renderRingkasan(main, tahun, data, memperbarui) {
     '<button class="btn btn-green" data-go="distribusi">Buat Distribusi</button>' +
     '<button class="btn btn-outline" data-go="rekap-tahunan">Rekap Tahunan ' + tahun + "</button>" +
     '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
-    '<section class="card"><h2 class="section-title">Pengumuman Aktif</h2><div class="stack">' +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Pengumuman Aktif</h2><div class="controls"><button class="btn btn-green btn-sm" data-go="pengumuman">Buat / Edit / Hapus Pengumuman</button></div></div><p class="muted small">Pengumuman aktif dapat dibuat, diedit, dan dihapus oleh semua admin.</p><div class="stack">' +
     (data && pengumumanTampil(data.pengumuman).length
       ? pengumumanTampil(data.pengumuman).map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
       : '<p class="muted">' + (data ? "Belum ada pengumuman." : "Memuat pengumuman di latar…") + "</p>") + "</div></section>";
@@ -3075,13 +3077,75 @@ async function viewSk(main) {
   });
 }
 /* Pengumuman */
+
+/* Agenda & Kendaraan (kontrol admin, baca dari sumber Agenda) */
+async function viewAgendaKendaraan(main) {
+  await loadAgenda(true);
+  const hari = hariIni();
+  const namaAset = (x, keys) => { for (const k of keys) if (x && x[k]) return String(x[k]); return ""; };
+  main.innerHTML =
+    '<section class="card"><div class="section-head"><h2 class="section-title">Agenda &amp; Kendaraan</h2>' +
+    '<div class="controls"><button class="btn btn-green btn-sm" id="akSinkron" type="button">Sinkronkan Sekarang</button>' +
+    '<a class="btn btn-outline btn-sm" href="' + esc(CFG.LINK_AGENDA || "https://agendaumum07.vercel.app/") + '" target="_blank" rel="noopener">Buka Situs Agenda</a></div></div>' +
+    '<p class="muted small">Data agenda kegiatan/aula dan peminjaman kendaraan tersinkron dari sumber Agenda, Aula &amp; Pinjam Kendaraan UIN Ar-Raniry dan tampil sama di landing page. Di TataSurat data ini untuk kontrol/pemantauan semua admin; menambah atau mengubah agenda dan peminjaman dilakukan di situs Agenda.</p>' +
+    '<p class="muted small" id="akInfo"></p><div class="stats rekap-stats" id="akStats"></div>' +
+    '<div class="controls"><label>Tanggal<input type="date" id="akTanggal"></label>' +
+    '<label class="grow">Cari<input type="search" id="akCari" placeholder="Kegiatan, ruangan, kendaraan, pemohon, tujuan…"></label>' +
+    '<label>Tampil<select id="akTampil"><option value="mendatang">Hari ini &amp; mendatang</option><option value="semua">Semua data</option><option value="hari-ini">Hari ini saja</option></select></label></div></section>' +
+    '<section class="card"><h2 class="section-title">Agenda Kegiatan &amp; Aula</h2><div class="stack" id="akAgenda"></div></section>' +
+    '<section class="card"><h2 class="section-title">Peminjaman Kendaraan</h2><div class="stack" id="akPinjam"></div></section>' +
+    '<section class="card"><h2 class="section-title">Aula/Ruangan &amp; Armada</h2><div id="akAset"></div></section>';
+  const render = () => {
+    const ag = state.agenda;
+    const info = $("#akInfo"), stats = $("#akStats");
+    if (!ag) {
+      info.textContent = state.agendaGagal ? "Data agenda belum dapat dimuat dari sumbernya. Tekan Sinkronkan Sekarang untuk mencoba lagi." : "Memuat data agenda…";
+      stats.innerHTML = ""; $("#akAgenda").innerHTML = '<p class="muted">Belum ada data.</p>';
+      $("#akPinjam").innerHTML = '<p class="muted">Belum ada data.</p>'; $("#akAset").innerHTML = "";
+      return;
+    }
+    const tgl = $("#akTanggal").value, cari = ($("#akCari").value || "").toLowerCase(), tampil = $("#akTampil").value;
+    const cocokWaktu = x => tgl ? (x.mulai <= tgl && tgl <= (x.selesai || x.mulai))
+      : tampil === "hari-ini" ? (x.mulai <= hari && hari <= (x.selesai || x.mulai))
+      : tampil === "mendatang" ? ((x.selesai || x.mulai) >= hari) : true;
+    const keg = ag.kegiatan.filter(a => cocokWaktu(a) && (!cari || Object.values(a).join(" ").toLowerCase().includes(cari)))
+      .sort((a, b) => (a.mulai + (a.jamMulai || "")).localeCompare(b.mulai + (b.jamMulai || "")));
+    const pin = ag.pinjaman.filter(k => cocokWaktu(k) && (!cari || Object.values(k).join(" ").toLowerCase().includes(cari)))
+      .sort((a, b) => a.mulai.localeCompare(b.mulai));
+    const kegMendatang = ag.kegiatan.filter(a => (a.selesai || a.mulai) >= hari).length;
+    const pinMendatang = ag.pinjaman.filter(k => (k.selesai || k.mulai) >= hari).length;
+    info.textContent = "Terakhir tersinkron " + (state.agendaDiperbarui ? waktuIndo(new Date(state.agendaDiperbarui).toISOString()) : "-") +
+      " · menampilkan " + keg.length.toLocaleString("id-ID") + " agenda dan " + pin.length.toLocaleString("id-ID") + " peminjaman kendaraan sesuai filter.";
+    stats.innerHTML = [["Agenda tercatat", ag.kegiatan.length], ["Agenda mendatang", kegMendatang],
+      ["Pinjaman kendaraan", ag.pinjaman.length], ["Pinjaman mendatang", pinMendatang],
+      ["Aula/ruangan", ag.ruangan.length], ["Kendaraan", ag.kendaraan.length]]
+      .map(k => '<div class="stat"><b>' + k[1].toLocaleString("id-ID") + "</b><span>" + k[0] + "</span></div>").join("");
+    $("#akAgenda").innerHTML = keg.length ? keg.slice(0, 200).map(a => itemKegiatan(a, true)).join("") +
+      (keg.length > 200 ? '<p class="muted small">Menampilkan 200 pertama; persempit dengan tanggal/pencarian.</p>' : "")
+      : '<p class="muted">Tidak ada agenda pada filter ini.</p>';
+    $("#akPinjam").innerHTML = pin.length ? pin.map(k => itemPinjaman(k)).join("") : '<p class="muted">Tidak ada peminjaman kendaraan pada filter ini.</p>';
+    const ruangan = ag.ruangan.map(r => namaAset(r, ["nama", "namaRuangan", "ruangan", "aula"])).filter(Boolean);
+    const armada = ag.kendaraan.map(k => namaAset(k, ["nomorPolisi", "nama", "namaKendaraan", "kendaraan"])).filter(Boolean);
+    $("#akAset").innerHTML = '<p><strong>Aula/ruangan:</strong> ' + esc(ruangan.join(", ") || "-") + '</p><p><strong>Kendaraan:</strong> ' + esc(armada.join(", ") || "-") + "</p>";
+  };
+  ["akTanggal", "akTampil"].forEach(id => $("#" + id).addEventListener("change", render));
+  $("#akCari").addEventListener("input", render);
+  $("#akSinkron").addEventListener("click", async e => {
+    e.target.disabled = true; e.target.textContent = "Menyinkronkan…";
+    state.agendaDiperbarui = 0; await loadAgenda(true); render();
+    e.target.disabled = false; e.target.textContent = "Sinkronkan Sekarang";
+    toast(state.agendaGagal ? "Sinkronisasi agenda gagal, coba lagi." : "Data agenda & kendaraan tersinkron.", !!state.agendaGagal);
+  });
+  render();
+}
+
 async function viewPengumuman(main) {
   const col = "pengumuman", editable = canEdit(col);
   const rows = pengumumanTampil(await fetchList(col));
   const edit = rows.find(r => r.id === state.editId[col]) || {};
   main.innerHTML = readOnlyNotice(col) +
     (editable
-      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Buat") + ' Pengumuman</h2>' +
+      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Buat") + ' Pengumuman</h2><p class="muted small">Semua admin (Super Admin, Admin Surat Masuk, Admin Surat Keluar, Admin Distribusi, dan Admin SK) dapat membuat, mengedit, dan menghapus pengumuman. Pengumuman berstatus Aktif tampil di landing page.</p>' +
         '<form id="pengForm"><div class="form-grid">' +
         '<label class="grow">Judul<input name="judul" required value="' + esc(edit.judul || "") + '"></label>' +
         '<label>Tanggal<input name="tanggal" type="date" required value="' + esc((edit.tanggal || hariIni()).slice(0, 10)) + '"></label>' +
