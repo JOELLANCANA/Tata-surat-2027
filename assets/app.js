@@ -839,11 +839,126 @@ function serapRingkasanBackend(ringkasan) {
   if (ada) state.ringkasanDariBackend = true;
   return ada;
 }
+/* SK unik di frontend: backend lama mengembalikan baris spreadsheet apa
+   adanya, sehingga SK yang sama bisa tampil dua kali (baris PDF Drive
+   pusat + duplikat hasil sinkronisasi ber-PDF sumber) dan statistik SK
+   ikut dobel. Dedupe di sini memakai kunci stabil yang sama dengan
+   Code.gs baru — nomor + judul + tanggal SK, TANPA URL PDF — dan
+   mempertahankan baris terbaik (PDF Drive pusat, kategori lengkap),
+   field kosong dilengkapi dari duplikatnya. Dengan begitu landing page,
+   chat, statistik, dan Rekap selalu menampilkan SK unik, berapa pun
+   baris duplikat di spreadsheet dan tanpa menunggu backend diganti.
+   Daftar SK di dashboard admin TIDAK didedupe (memakai action list),
+   agar baris duplikat tetap bisa diedit/dihapus manual. Backend baru
+   sudah mendedupe saat membaca; di sini hasilnya sama (tanpa perubahan). */
+function normalisasiTeksSk(v) {
+  return String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function normalisasiNomorSk(v) {
+  // "SK NO.378", "No. 378" dan "378" dianggap nomor yang sama.
+  return String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+    .replace(/^sknomor(?=\d)/, "").replace(/^skno(?=\d)/, "")
+    .replace(/^nomor(?=\d)/, "").replace(/^no(?=\d)/, "");
+}
+function kunciSkPublik(r) {
+  const nomor = normalisasiNomorSk(r && r.nomorSk);
+  const judul = normalisasiTeksSk(r && r.judul);
+  const tanggal = String((r && r.tanggalSk) || "").slice(0, 10);
+  if (!nomor && !judul) return "";
+  return judul ? nomor + "|" + judul + "|" + tanggal : nomor + "|" + tanggal;
+}
+function skorSkPublik(r) {
+  let skor = 0;
+  if (/^https?:\/\/drive\.google\.com\//i.test(String((r && r.pdfUrl) || "").trim())) skor += 8;
+  else if (String((r && r.pdfUrl) || "").trim()) skor += 4;
+  if (String((r && r.kategori) || "").trim()) skor += 2;
+  if (String((r && r.penandatangan) || "").trim()) skor += 1;
+  if (String((r && r.ukuranBerkas) || "").trim()) skor += 1;
+  return skor;
+}
+function gabungSkPublik(records) {
+  const urut = records.slice().sort((a, b) =>
+    (skorSkPublik(b) - skorSkPublik(a)) ||
+    String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  const hasil = Object.assign({}, urut[0]);
+  urut.slice(1).forEach(r => {
+    Object.keys(r).forEach(f => {
+      if (f === "id" || f === "createdAt" || f === "updatedAt") return;
+      if (!String(hasil[f] || "").trim() && String(r[f] || "").trim()) hasil[f] = r[f];
+    });
+    if (!/^https?:\/\/drive\.google\.com\//i.test(String(hasil.pdfUrl || ""))
+        && /^https?:\/\/drive\.google\.com\//i.test(String(r.pdfUrl || ""))) {
+      hasil.pdfUrl = r.pdfUrl;
+    }
+  });
+  return hasil;
+}
+function dedupeSkPublik(rows) {
+  const grup = new Map();
+  (rows || []).forEach((r, i) => {
+    const kunci = kunciSkPublik(r) || ("__tanpa_kunci_" + i);
+    if (!grup.has(kunci)) grup.set(kunci, []);
+    grup.get(kunci).push(r);
+  });
+  return Array.from(grup.values()).map(g => g.length === 1 ? g[0] : gabungSkPublik(g));
+}
+/* Dedupe arsipSk respons publicData (semua tahun) dan selaraskan angka
+   SK turunannya (statistik, statistikTotal/Semua, ringkasanBulan,
+   rekapTahunan, statistikTahun) ke jumlah uniknya. Tanpa duplikat,
+   respons tidak diubah sama sekali. */
+function normalisasiSkPublik(data) {
+  if (!data || !Array.isArray(data.arsipSk)) return data;
+  const unik = dedupeSkPublik(data.arsipSk);
+  if (unik.length === data.arsipSk.length) return data;
+  data.arsipSk = unik;
+  const perBulan = {}, perTahun = {};
+  unik.forEach(r => {
+    const ym = String(r.tanggalSk || "").slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) {
+      perBulan[ym] = (perBulan[ym] || 0) + 1;
+      perTahun[ym.slice(0, 4)] = (perTahun[ym.slice(0, 4)] || 0) + 1;
+    }
+  });
+  if (data.statistikTotal) data.statistikTotal.sk = unik.length;
+  if (data.statistikSemua) data.statistikSemua.sk = unik.length;
+  const backendBaru = !!(data.daftarTahun || data.rekapTahunan || data.statistikTotal);
+  if (data.statistik) {
+    // Backend lama: statistik = total semua tahun. Backend baru:
+    // statistik = tahun terpilih (data.tahun).
+    data.statistik.sk = backendBaru && data.tahun
+      ? (perTahun[String(data.tahun)] || 0) : unik.length;
+  }
+  if (data.statistikTahun && typeof data.statistikTahun === "object") {
+    Object.keys(data.statistikTahun).forEach(th => {
+      if (data.statistikTahun[th]) data.statistikTahun[th].sk = perTahun[th] || 0;
+    });
+  }
+  const selaraskanPerBulan = pb => {
+    if (Array.isArray(pb)) pb.forEach(r => { if (r && r.bulan) r.sk = perBulan[r.bulan] || 0; });
+    else if (pb && typeof pb === "object") Object.keys(pb).forEach(ym => {
+      if (pb[ym]) pb[ym].sk = perBulan[ym] || 0;
+    });
+  };
+  selaraskanPerBulan(data.ringkasanBulan);
+  (Array.isArray(data.rekapTahunan) ? data.rekapTahunan
+    : data.rekapTahunan ? [data.rekapTahunan] : []).forEach(rk => {
+    if (!rk) return;
+    const th = String(rk.tahun || data.tahun || "");
+    if (th) {
+      if (rk.totalSk != null) rk.totalSk = perTahun[th] || 0;
+      if (rk.sk != null) rk.sk = perTahun[th] || 0;
+      if (rk.total && rk.total.sk != null) rk.total.sk = perTahun[th] || 0;
+    }
+    selaraskanPerBulan(rk.perBulan);
+  });
+  return data;
+}
 /* Serap field pengarsipan per tahun dari respons publicData backend baru.
    Backend lama yang belum mengirimnya tetap jalan: jumlah bulan dilengkapi
    di latar lewat lengkapiRingkasanBulan(). */
 function serapDataTahun(data) {
   if (!data) return;
+  normalisasiSkPublik(data);
   catatTahunTersedia(data.daftarTahun || data.tahunTersedia || []);
   if (data.statistikTotal) state.statistikTotal = data.statistikTotal;
   const thData = tahunDariNilai(data.tahun);
