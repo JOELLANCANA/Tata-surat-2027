@@ -53,10 +53,45 @@ const HARI_LIBUR = {
   "2027-12-25":"Hari Raya Natal"
 };
 
+/* Sesi login diingat di perangkat (localStorage) selama masa berlaku
+   token backend (12 jam), agar membuka lagi website/APK langsung masuk
+   dashboard tanpa login dan tanpa memuat dari nol. Logout menghapusnya;
+   di perangkat bersama, admin tetap harus logout setelah selesai. */
+const SESI_TTL_MS = 12 * 60 * 60 * 1000;
+function bacaSesiTersimpan() {
+  try {
+    const sampai = Number(localStorage.getItem("tatasurat_sesi_sampai") || 0);
+    if (sampai && sampai < Date.now()) { hapusSesiTersimpan(); return { token: "", role: "", namaRole: "" }; }
+    return {
+      token: localStorage.getItem("tatasurat_token") || sessionStorage.getItem("tatasurat_token") || "",
+      role: localStorage.getItem("tatasurat_role") || sessionStorage.getItem("tatasurat_role") || "",
+      namaRole: localStorage.getItem("tatasurat_namaRole") || sessionStorage.getItem("tatasurat_namaRole") || ""
+    };
+  } catch (e) { return { token: "", role: "", namaRole: "" }; }
+}
+function simpanSesiTersimpan() {
+  try {
+    localStorage.setItem("tatasurat_token", state.token);
+    localStorage.setItem("tatasurat_role", state.role);
+    localStorage.setItem("tatasurat_namaRole", state.namaRole);
+    localStorage.setItem("tatasurat_sesi_sampai", String(Date.now() + SESI_TTL_MS));
+    sessionStorage.setItem("tatasurat_token", state.token);
+    sessionStorage.setItem("tatasurat_role", state.role);
+    sessionStorage.setItem("tatasurat_namaRole", state.namaRole);
+  } catch (e) { /* penyimpanan penuh/diblokir: sesi hanya di memori */ }
+}
+function hapusSesiTersimpan() {
+  try {
+    ["tatasurat_token", "tatasurat_role", "tatasurat_namaRole", "tatasurat_sesi_sampai"].forEach(k => {
+      localStorage.removeItem(k); sessionStorage.removeItem(k);
+    });
+  } catch (e) { /* abaikan */ }
+}
+const SESI_AWAL = bacaSesiTersimpan();
 const state = {
-  token: sessionStorage.getItem("tatasurat_token") || "",
-  role: sessionStorage.getItem("tatasurat_role") || "",
-  namaRole: sessionStorage.getItem("tatasurat_namaRole") || "",
+  token: SESI_AWAL.token,
+  role: SESI_AWAL.role,
+  namaRole: SESI_AWAL.namaRole,
   publik: null,
   riwayatTab: "masuk",
   calCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -98,7 +133,9 @@ const state = {
   notifDistAktif: false,
   notifDistTimer: null,
   notifDistCekTerakhir: 0,
-  notifDistMemuat: false
+  notifDistMemuat: false,
+  ringkasanSeq: 0,     // penjaga balapan render Ringkasan/Rekap latar
+  prefetchAdminJalan: false
 };
 /* Landing page: hanya 3 data terbaru tampil per halaman (surat masuk,
    surat keluar, distribusi, SK); selebihnya lewat tombol Next/Prev.
@@ -491,6 +528,7 @@ async function api(action, payload) {
   try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
   if (!json || json.ok !== true) throw new Error((json && json.error) || "Permintaan gagal.");
   if (action === "save" || action === "delete" || action === "uploadFile") {
+    cacheListAdmin.clear();
     /* Input dashboard langsung tertulis ke Spreadsheet/Drive oleh backend;
        segarkan data publik di latar agar landing ikut terbaru <1 menit. */
     try { localStorage.removeItem(CACHE_PUBLIK_KEY); } catch (e) {}
@@ -1857,8 +1895,39 @@ function renderCalendar() {
 }
 /* Login */
 const ROLE_DESC = { super_admin: "Mengelola semuanya", admin_masuk: "Mengelola surat masuk", admin_keluar: "Mengelola surat keluar", admin_distribusi: "Mengelola distribusi surat", admin_sk: "Mengelola arsip SK" };
+/* Percepatan login: backend Apps Script lama lambat (publicData terukur
+   belasan detik), jadi (1) server dihangatkan dengan ping begitu form
+   login tampil, (2) data publik dashboard di-prefetch paralel selagi
+   admin mengetik/memverifikasi kata sandi, dan (3) Ringkasan dirender
+   seketika dari data landing/cache lalu disegarkan di latar. Data admin
+   tidak pernah ditampilkan sebelum login sah. */
+let janjiPublikSegar = null;
+function mintaPublikSegar(tahun, bulan) {
+  const kunci = tahun + "|" + bulan;
+  if (janjiPublikSegar && janjiPublikSegar.kunci === kunci && Date.now() - janjiPublikSegar.waktu < 60000)
+    return janjiPublikSegar.janji;
+  const janji = api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
+  janjiPublikSegar = { kunci: kunci, janji: janji, waktu: Date.now() };
+  janji.catch(() => { if (janjiPublikSegar && janjiPublikSegar.janji === janji) janjiPublikSegar = null; });
+  return janji;
+}
+function hangatkanDanPrefetchLogin() {
+  if (DEMO) return;
+  api("ping", {}).catch(() => {});
+  if (!state.publik && !state.memuatPublik) {
+    const tahun = state.tahunTerpilih, bulan = bulanBawaanTahun(tahun);
+    mintaPublikSegar(tahun, bulan).then(data => {
+      if (!state.publik && data) {
+        state.publik = data;
+        serapDataTahun(data); serapRingkasanBackend(data.ringkasanBulan);
+        catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
+      }
+    }).catch(() => {});
+  }
+}
 function showLogin() {
   if (state.token && state.role) return showDashboard();
+  hangatkanDanPrefetchLogin();
   const opts = Object.keys(ROLES).map((r, i) =>
     '<label class="role-card"><input type="radio" name="role" value="' + r + '"' + (i === 0 ? " checked" : "") + '><span><strong>' + esc(ROLES[r]) + "</strong><small>" + esc(ROLE_DESC[r] || "") + "</small></span></label>").join("");
   openModal("Login Admin",
@@ -1871,12 +1940,11 @@ function showLogin() {
     e.preventDefault();
     const fd = new FormData(e.target), btn = e.target.querySelector("button");
     btn.disabled = true; btn.textContent = "Memeriksa…";
+    hangatkanDanPrefetchLogin();
     try {
       const data = await api("login", { role: fd.get("role"), password: fd.get("password") });
       state.token = data.token; state.role = data.role; state.namaRole = data.namaRole || ROLES[data.role] || data.role;
-      sessionStorage.setItem("tatasurat_token", state.token);
-      sessionStorage.setItem("tatasurat_role", state.role);
-      sessionStorage.setItem("tatasurat_namaRole", state.namaRole);
+      simpanSesiTersimpan();
       closeModal(); toast("Selamat datang, " + state.namaRole + ".");
       showDashboard();
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Masuk"; }
@@ -1909,6 +1977,7 @@ function showDashboard() {
   $("#landing").hidden = true; $("#dashboard").hidden = false;
   $("#dashRoleLabel").textContent = state.namaRole || ROLES[state.role] || "Admin";
   renderDashNav(); renderDashView(state.dashView || "ringkasan");
+  prefetchAdminDiLatar();
   window.scrollTo(0, 0);
 }
 function showLanding() {
@@ -1967,11 +2036,61 @@ function labeliTabelDashboard(root) {
 /* Kontrak: list {collection, cari, bulan, tahun, limit}; tahun kosong =
    semua tahun. Backend lama mengabaikan tahun, karena itu arsip dashboard
    juga menyaring tahun di sisi frontend menurut tanggal data. */
-async function fetchList(collection, cari, bulan, tahun, limit) {
-  const data = await api("list", { collection: collection, cari: cari || "", bulan: bulan || "",
-    tahun: tahun ? Number(tahun) : "", limit: limit || 500 });
-  state.cache[collection] = data.rows || [];
-  return state.cache[collection];
+/* Cache daftar admin (stale-while-revalidate): kunjungan ulang ke menu
+   yang sama tampil seketika dari cache, data segar diambil di latar.
+   Cache hanya di memori sesi ini (tidak disimpan ke localStorage karena
+   berisi data admin), dikosongkan setiap simpan/hapus/upload, dan
+   permintaan yang sama tidak diduplikasi selagi berjalan. */
+const cacheListAdmin = new Map(); // kunci -> {rows, waktu, janji}
+const CACHE_LIST_TTL_MS = 45000;
+function fetchList(collection, cari, bulan, tahun, limit) {
+  const kunci = [collection, cari || "", bulan || "", tahun || "", limit || 500].join("|");
+  const entri = cacheListAdmin.get(kunci);
+  const ambil = () => {
+    if (entri && entri.janji) return entri.janji;
+    const janji = api("list", { collection: collection, cari: cari || "", bulan: bulan || "",
+      tahun: tahun ? Number(tahun) : "", limit: limit || 500 })
+      .then(data => {
+        const rows = data.rows || [];
+        cacheListAdmin.set(kunci, { rows: rows, waktu: Date.now(), janji: null });
+        state.cache[collection] = rows;
+        return rows;
+      })
+      .catch(e => {
+        const kini = cacheListAdmin.get(kunci);
+        if (kini && kini.janji === janji) cacheListAdmin.set(kunci, { rows: kini.rows, waktu: kini.waktu, janji: null });
+        throw e;
+      });
+    cacheListAdmin.set(kunci, { rows: entri ? entri.rows : null, waktu: entri ? entri.waktu : 0, janji: janji });
+    return janji;
+  };
+  if (entri && entri.rows) {
+    state.cache[collection] = entri.rows;
+    if (Date.now() - entri.waktu >= CACHE_LIST_TTL_MS && !entri.janji) ambil().catch(() => {});
+    return Promise.resolve(entri.rows);
+  }
+  return ambil();
+}
+/* Prefetch latar daftar admin setelah dashboard tampil, berurutan saat
+   peramban senggang, agar menu berikutnya terbuka seketika. Berhenti
+   bila logout; kegagalan diabaikan (menu tetap memuat seperti biasa). */
+function prefetchAdminDiLatar() {
+  if (DEMO || state.prefetchAdminJalan || !state.token) return;
+  state.prefetchAdminJalan = true;
+  const tahun = state.tahunTerpilih;
+  const antrean = [["surat_masuk", 5000], ["surat_keluar", 5000], ["distribusi", 5000],
+    ["surat_distribusi", 5000], ["arsip_sk", 5000], ["pengumuman", 500], ["penerima", 500], ["pengaturan", 500]];
+  const jalanBerikut = () => {
+    if (!state.token || !antrean.length) { state.prefetchAdminJalan = false; return; }
+    const [col, limit] = antrean.shift();
+    const pakaiTahun = ["surat_masuk", "surat_keluar", "distribusi", "surat_distribusi", "arsip_sk"].includes(col);
+    fetchList(col, "", "", pakaiTahun ? tahun : "", limit).catch(() => {}).then(() => {
+      if (window.requestIdleCallback) requestIdleCallback(jalanBerikut, { timeout: 2000 });
+      else setTimeout(jalanBerikut, 300);
+    });
+  };
+  if (window.requestIdleCallback) requestIdleCallback(jalanBerikut, { timeout: 2000 });
+  else setTimeout(jalanBerikut, 600);
 }
 function tahunBaris(r, col) {
   const df = DATE_FIELD[col];
@@ -2025,23 +2144,23 @@ async function renderDashView(view) {
     if (/token|sesi|login|unauthor/i.test(e.message)) { logout(false); toast("Sesi berakhir, silakan login kembali.", true); }
   }
 }
-async function viewRingkasan(main) {
-  const tahun = state.tahunTerpilih;
-  const bulan = bulanBawaanTahun(tahun);
-  const data = await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
-  state.publik = state.publik || data;
+/* Serap data publik ke state tahun/ringkasan (tanpa merender landing). */
+function serapPublikUntukDashboard(data, bulan) {
+  if (!data) return;
   serapDataTahun(data);
   serapRingkasanBackend(data.ringkasanBulan);
   (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
   catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
-  if (!state.ringkasanCakupanTahun[String(tahun)]) await lengkapiRingkasanBulan();
+}
+function renderRingkasan(main, tahun, data, memperbarui) {
   const rk = hitungRekapTahun(tahun);
   main.innerHTML =
     '<section class="card"><div class="section-head"><h2 class="section-title">Ringkasan — ' + tahun +
     ' <span class="badge beige">' + esc(statusTahun(tahun)) + "</span></h2>" +
     '<div class="controls"><label>Tahun arsip<select data-tahun-select aria-label="Pilih tahun arsip"></select></label></div></div>' +
     '<p class="muted">Masuk sebagai <strong>' + esc(state.namaRole || ROLES[state.role] || "") + "</strong>" + (DEMO ? " (Mode Demo)" : "") +
-    ". Statistik di bawah adalah tahun terpilih; ganti tahun untuk membuka arsip tahun sebelumnya.</p>" +
+    ". Statistik di bawah adalah tahun terpilih; ganti tahun untuk membuka arsip tahun sebelumnya." +
+    (memperbarui ? ' <span class="muted small">Memperbarui data di latar…</span>' : "") + "</p>" +
     '<div class="stats rekap-stats">' +
     [["Surat Masuk", rk.total.masuk], ["Surat Keluar", rk.total.keluar], ["Distribusi", rk.total.distribusi], ["Arsip SK", rk.total.sk]]
       .map(k => '<div class="stat"><b>' + angkaAtauStrip(k[1]) + "</b><span>" + k[0] + " " + tahun + "</span></div>").join("") +
@@ -2053,24 +2172,52 @@ async function viewRingkasan(main) {
     '<button class="btn btn-outline" data-go="rekap-tahunan">Rekap Tahunan ' + tahun + "</button>" +
     '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
     '<section class="card"><h2 class="section-title">Pengumuman Aktif</h2><div class="stack">' +
-    (pengumumanTampil(data.pengumuman).length
+    (data && pengumumanTampil(data.pengumuman).length
       ? pengumumanTampil(data.pengumuman).map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
-      : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
+      : '<p class="muted">' + (data ? "Belum ada pengumuman." : "Memuat pengumuman di latar…") + "</p>") + "</div></section>";
   isiPemilihTahun();
   $$("[data-go]", main).forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.go)));
 }
-/* Rekap Tahunan admin: sama seperti landing, untuk tahun terpilih,
-   dengan cetak laporan dan unduh CSV. */
-async function viewRekapTahunan(main) {
+/* Ringkasan tampil seketika: render dari data landing/cache terakhir
+   (atau kerangka berstatistik strip bila belum ada), lalu data segar
+   dimuat di latar dan layar diperbarui tanpa dikosongkan. Inilah yang
+   menghilangkan layar "Memuat…" belasan detik setelah login. */
+async function viewRingkasan(main) {
   const tahun = state.tahunTerpilih;
   const bulan = bulanBawaanTahun(tahun);
-  const data = await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
-  if (!state.publik || !Array.isArray(state.publik.arsipSk)) state.publik = data;
-  serapDataTahun(data);
-  serapRingkasanBackend(data.ringkasanBulan);
-  (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
-  catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, (data.distribusi || []).length);
-  if (!state.ringkasanCakupanTahun[String(tahun)]) await lengkapiRingkasanBulan();
+  const seq = ++state.ringkasanSeq;
+  const dataAwal = state.publik || bacaCachePublik(tahun, bulan, bulan);
+  if (dataAwal) { state.publik = state.publik || dataAwal; serapPublikUntukDashboard(dataAwal, bulan); }
+  renderRingkasan(main, tahun, dataAwal, !DEMO);
+  if (DEMO) {
+    const data = await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan });
+    if (seq !== state.ringkasanSeq || state.dashView !== "ringkasan") return;
+    state.publik = data; serapPublikUntukDashboard(data, bulan);
+    renderRingkasan(main, tahun, data, false);
+    return;
+  }
+  try {
+    const data = await mintaPublikSegar(tahun, bulan);
+    if (seq !== state.ringkasanSeq || state.dashView !== "ringkasan" || tahun !== state.tahunTerpilih) return;
+    state.publik = data; serapPublikUntukDashboard(data, bulan);
+    simpanCachePublik(tahun, bulan, bulan, data);
+    renderRingkasan(main, tahun, data, !state.ringkasanCakupanTahun[String(tahun)]);
+    if (!state.ringkasanCakupanTahun[String(tahun)]) {
+      await lengkapiRingkasanBulan();
+      if (seq === state.ringkasanSeq && state.dashView === "ringkasan" && tahun === state.tahunTerpilih)
+        renderRingkasan(main, tahun, state.publik, false);
+    }
+  } catch (e) {
+    if (seq === state.ringkasanSeq && state.dashView === "ringkasan") {
+      renderRingkasan(main, tahun, dataAwal, false);
+      toast("Gagal memperbarui data, menampilkan data terakhir.", true);
+    }
+  }
+}
+/* Rekap Tahunan admin: sama seperti landing, untuk tahun terpilih,
+   dengan cetak laporan dan unduh CSV. Tampil seketika dari data
+   yang sudah ada, disegarkan di latar seperti Ringkasan. */
+function renderRekapDashboard(main, tahun) {
   main.innerHTML =
     '<section class="card"><div class="section-head"><h2 class="section-title">Rekap Tahunan — ' + tahun +
     ' <span class="badge beige">' + esc(statusTahun(tahun)) + "</span></h2>" +
@@ -2083,6 +2230,32 @@ async function viewRekapTahunan(main) {
   pasangTombolRekap(main);
   $("#dashCetakRekap").addEventListener("click", () => cetakRekapTahun(state.tahunTerpilih));
   $("#dashUnduhRekap").addEventListener("click", () => unduhRekapCsv(state.tahunTerpilih));
+}
+async function viewRekapTahunan(main) {
+  const tahun = state.tahunTerpilih;
+  const bulan = bulanBawaanTahun(tahun);
+  const seq = ++state.ringkasanSeq;
+  const dataAwal = state.publik || bacaCachePublik(tahun, bulan, bulan);
+  if (dataAwal) { state.publik = state.publik || dataAwal; serapPublikUntukDashboard(dataAwal, bulan); }
+  renderRekapDashboard(main, tahun);
+  try {
+    const data = DEMO
+      ? await api("publicData", { tahun: tahun, bulan: bulan, bulanDistribusi: bulan })
+      : await mintaPublikSegar(tahun, bulan);
+    if (seq !== state.ringkasanSeq || state.dashView !== "rekap-tahunan" || tahun !== state.tahunTerpilih) return;
+    if (!state.publik || !Array.isArray(state.publik.arsipSk) || !DEMO) state.publik = data;
+    serapPublikUntukDashboard(data, bulan);
+    if (!DEMO) simpanCachePublik(tahun, bulan, bulan, data);
+    renderRekapDashboard(main, tahun);
+    if (!state.ringkasanCakupanTahun[String(tahun)]) {
+      await lengkapiRingkasanBulan();
+      if (seq === state.ringkasanSeq && state.dashView === "rekap-tahunan" && tahun === state.tahunTerpilih)
+        renderRekapDashboard(main, tahun);
+    }
+  } catch (e) {
+    if (seq === state.ringkasanSeq && state.dashView === "rekap-tahunan")
+      toast("Gagal memperbarui rekap, menampilkan data terakhir.", true);
+  }
 }
 /* Cetak: bukti tanda terima & laporan */
 function buktiHtml(jenis, r, labelRangkap) {
@@ -3058,9 +3231,8 @@ async function viewPengaturan(main) {
 }
 function logout(showMsg) {
   state.token = ""; state.role = ""; state.namaRole = ""; state.suratDistribusiAktif = null;
-  sessionStorage.removeItem("tatasurat_token");
-  sessionStorage.removeItem("tatasurat_role");
-  sessionStorage.removeItem("tatasurat_namaRole");
+  state.cache = {}; cacheListAdmin.clear();
+  hapusSesiTersimpan();
   if (showMsg !== false) toast("Anda telah logout.");
   showLanding();
 }
@@ -3110,6 +3282,14 @@ function init() {
   }
   $("#btnLoginTop").addEventListener("click", showLogin);
   $$("[data-login-info]").forEach(b => b.addEventListener("click", showLogin));
+  /* Hangatkan server + prefetch data dashboard sejak tombol login
+     disentuh/difokus, sebelum form bahkan terbuka. */
+  [$("#btnLoginTop")].concat($$("[data-login-info]")).forEach(b => {
+    if (!b) return;
+    b.addEventListener("pointerenter", hangatkanDanPrefetchLogin);
+    b.addEventListener("focus", hangatkanDanPrefetchLogin);
+    b.addEventListener("touchstart", hangatkanDanPrefetchLogin, { passive: true });
+  });
   $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
   $("#riwayatBulan").addEventListener("change", () => { state.halaman.riwayat = 1; renderGaleri(); loadPublik(); });
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });

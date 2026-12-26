@@ -594,3 +594,16 @@ perbedaan yang perlu diketahui:
   notifikasi yang sama tampil di APK saat aplikasi terbuka; notifikasi
   saat aplikasi tertutup (push Android) butuh layanan push terpisah dan
   belum termasuk.
+
+- Login admin dipercepat (27 Des 2026): dashboard Ringkasan/Rekap
+  tampil seketika setelah login dari data landing/cache terakhir lalu
+  disegarkan di latar (sebelumnya menunggu `publicData` backend lama
+  yang terukur belasan detik di layar "Memuat…"); server dihangatkan
+  dan data publik di-prefetch paralel sejak tombol/form login disentuh;
+  daftar admin memakai cache memori stale-while-revalidate 45 detik
+  (dikosongkan setiap simpan/hapus/upload) plus prefetch latar menu
+  berikutnya; sesi login diingat di perangkat selama masa berlaku
+  token 12 jam sehingga membuka lagi website/APK langsung masuk
+  dashboard — logout menghapus sesi dan cache admin. Data admin tidak
+  ditampilkan sebelum login sah, dan cache daftar admin tidak disimpan
+  ke localStorage.
