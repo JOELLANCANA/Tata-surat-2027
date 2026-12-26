@@ -627,3 +627,11 @@ perbedaan yang perlu diketahui:
 - Tiap surat menampilkan status distribusi (belum/sudah terdistribusi ke unit mana, berapa diterima) dari data distribusi yang cocok (master surat_distribusi atau nomor+perihal sama).
 - Update Distribusi mencatat surat_distribusi + distribusi ke unit lain (pilih fakultas/unit atau manual, penerima tersimpan/manual, tanggal, status, petugas), anti-dobel unit+penerima+tanggal sama.
 - Hak: Super Admin & Admin Distribusi selalu bisa; Admin Surat Masuk/Keluar bisa untuk suratnya setelah Code.gs terbaru ditempel (WRITE_PERMISSIONS distribusi/surat_distribusi diperluas). Backend lama menolak peran masuk/keluar dengan pesan jujur.
+
+- Arsip per bulan di dashboard admin Surat Masuk/Keluar (27 Des 2026):
+  chip Semua Bulan + 12 bulan dengan jumlah surat tiap bulan dan
+  pemilih bulan, klik bulan menampilkan surat bulan itu (dimuat dari
+  backend bila belum ada), pencarian bekerja dalam bulan terpilih
+  maupun lintas bulan pada Semua Bulan, ringkasan pemantauan total /
+  sudah / belum terdistribusi. Dataset arsip lokal per tahun agar
+  tidak tertimpa cache menu lain.

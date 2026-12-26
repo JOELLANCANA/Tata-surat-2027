@@ -1180,3 +1180,10 @@ tbody tr:nth-child(even){background:#f7f2e7}
     letter-spacing:.04em;text-transform:uppercase;color:#8a6d1f}
   .dash-main #arsipList .row-actions{justify-content:flex-start;margin-top:4px}
 }
+
+/* Arsip per bulan admin: chip kecil timbul */
+.arsip-bulan-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.chip-bulan{border:1px solid var(--border,#d8e2d5);background:linear-gradient(180deg,#fff,#f3f7ee);color:var(--ink,#17201b);border-radius:999px;padding:6px 10px;font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 5px rgba(0,77,46,.12),inset 0 1px 0 #fff;min-height:34px}
+.chip-bulan:active{transform:translateY(1px)}
+.chip-bulan.aktif{background:linear-gradient(180deg,#0a8a4a,#007a3d);color:#fff;border-color:#c9a227;box-shadow:0 3px 8px rgba(0,77,46,.3),inset 0 1px 0 rgba(255,255,255,.35)}
+@media (prefers-reduced-motion:reduce){.chip-bulan{transition:none}}

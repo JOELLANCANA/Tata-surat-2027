@@ -2647,16 +2647,56 @@ async function viewSurat(main, col) {
     '<section class="card"><div class="section-head"><h2 class="section-title">Arsip ' + judul +
     ' <span class="badge beige" id="arsipTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
     '<div class="controls">' + kontrolTahunArsipHtml("arsipTahun") +
-    '<label>Bulan (opsional)<input type="month" id="arsipBulan" min="' + state.tahunTerpilih + '-01" max="' + state.tahunTerpilih + '-12"></label>' +
+    '<label>Bulan<select id="arsipBulan" aria-label="Pilih bulan arsip"><option value="">Semua Bulan</option></select></label>' +
     '<label class="grow">Cari<input type="search" id="arsipCari" placeholder="Nomor, perihal, pengirim, ditujukan, tanggal…"></label>' +
     '<button class="btn btn-outline btn-sm" id="btnLaporan" type="button">Cetak Laporan</button></div></div>' +
+    '<div class="arsip-bulan-chips" id="arsipBulanChips" role="group" aria-label="Arsip per bulan"></div>' +
     '<p class="muted small" id="arsipInfo"></p>' +
     '<div id="arsipList" class="table-wrap"></div></section>';
 
+  /* Arsip per bulan admin: dataset lokal tahun terpilih (bukan
+     state.cache yang bisa tertimpa prefetch/menu lain), chip 12 bulan
+     + Semua Bulan dengan jumlah, klik bulan memuat bulan itu dari
+     backend bila belum ada, pencarian dalam bulan / lintas bulan. */
+  let semuaRows = rows.slice();
+  const ymBaris = r => String((masuk ? r.tanggalTerima : r.tanggalSurat) || r.tanggalSurat || "").slice(0, 7);
+  const renderChipBulan = () => {
+    const tahun = $("#arsipTahun").value || String(state.tahunTerpilih);
+    const terpilih = $("#arsipBulan").value;
+    const perBulan = {};
+    semuaRows.forEach(r => { if (tahunBaris(r, col) === tahun) { const ym = ymBaris(r); if (ym) perBulan[ym] = (perBulan[ym] || 0) + 1; } });
+    const totalTahun = Object.values(perBulan).reduce((a, b) => a + b, 0);
+    const sel = $("#arsipBulan");
+    sel.innerHTML = '<option value="">Semua Bulan (' + totalTahun.toLocaleString("id-ID") + ')</option>' +
+      NAMA_BULAN.map((nm, i) => { const ym = tahun + "-" + String(i + 1).padStart(2, "0");
+        return '<option value="' + ym + '">' + nm + " " + tahun + " (" + (perBulan[ym] || 0).toLocaleString("id-ID") + ")</option>"; }).join("");
+    sel.value = terpilih && terpilih.slice(0, 4) === tahun ? terpilih : "";
+    $("#arsipBulanChips").innerHTML =
+      '<button type="button" class="chip-bulan' + (!sel.value ? " aktif" : "") + '" data-bulan-chip="">Semua Bulan · ' + totalTahun.toLocaleString("id-ID") + "</button>" +
+      NAMA_BULAN.map((nm, i) => { const ym = tahun + "-" + String(i + 1).padStart(2, "0");
+        return '<button type="button" class="chip-bulan' + (sel.value === ym ? " aktif" : "") + '" data-bulan-chip="' + ym + '">' +
+          nm.slice(0, 3) + " · " + (perBulan[ym] || 0).toLocaleString("id-ID") + "</button>"; }).join("");
+    $$("#arsipBulanChips [data-bulan-chip]").forEach(b => b.addEventListener("click", () => pilihBulanArsip(b.dataset.bulanChip)));
+  };
+  const pilihBulanArsip = async ym => {
+    $("#arsipBulan").value = ym;
+    renderChipBulan(); renderList();
+    if (!ym) return;
+    const tahun = ym.slice(0, 4);
+    const sudahAda = semuaRows.some(r => ymBaris(r) === ym);
+    if (sudahAda) return;
+    $("#arsipInfo").textContent = "Memuat arsip " + namaBulanYm(ym) + "…";
+    try {
+      const dataBulan = await fetchList(col, "", ym, tahun, 5000);
+      const ids = new Set(semuaRows.map(r => r.id));
+      dataBulan.forEach(r => { if (!ids.has(r.id)) semuaRows.push(r); });
+    } catch (e) { toast(e.message, true); }
+    renderChipBulan(); renderList();
+  };
   const renderList = () => {
     const tahun = $("#arsipTahun").value || String(state.tahunTerpilih);
     const bulan = $("#arsipBulan").value, cari = ($("#arsipCari").value || "").toLowerCase();
-    let list = (state.cache[col] || []).filter(r =>
+    let list = semuaRows.filter(r =>
       tahunBaris(r, col) === tahun &&
       (!bulan || String((masuk ? r.tanggalTerima : r.tanggalSurat) || "").slice(0, 7) === bulan) &&
       (!cari || (Object.values(r).join(" ") + " " + tglIndo(r.tanggalSurat) + " " +
@@ -2664,8 +2704,11 @@ async function viewSurat(main, col) {
       .slice().sort((a, b) => String((masuk ? b.tanggalTerima : b.tanggalSurat) || "")
         .localeCompare(String((masuk ? a.tanggalTerima : a.tanggalSurat) || "")));
     const info = $("#arsipInfo");
+    const sudahDist = list.filter(r => distribusiUntukSurat(r, state.cache.distribusi || [], state.cache.surat_distribusi || []).length).length;
     if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " " + judul.toLowerCase() +
-      " tahun " + tahun + (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · terbaru lebih dulu.";
+      (bulan ? " · " + namaBulanYm(bulan) : " tahun " + tahun + " (semua bulan)") +
+      " · sudah terdistribusi " + sudahDist.toLocaleString("id-ID") +
+      " · belum " + (list.length - sudahDist).toLocaleString("id-ID") + " · terbaru lebih dulu.";
     if (!list.length) { $("#arsipList").innerHTML = '<div class="empty">Tidak ada data tahun ' + esc(tahun) + '.</div>'; $("#btnLaporan").onclick = null; return; }
     $("#arsipList").innerHTML = "<table><thead><tr><th>Tanggal</th><th>Nomor</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Perihal</th><th>Sifat</th><th>Status</th><th>Distribusi</th><th>Aksi</th></tr></thead><tbody>" +
       list.map(r => "<tr><td>" + tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(masuk ? r.pengirim : r.tujuan) + "</td><td>" + esc(r.perihal) +
@@ -2699,17 +2742,16 @@ async function viewSurat(main, col) {
     const th = state.tahunTerpilih;
     const badge = $("#arsipTahunBadge");
     if (badge) badge.textContent = th + " · " + statusTahun(th);
-    const inpBulan = $("#arsipBulan");
-    inpBulan.value = ""; inpBulan.min = th + "-01"; inpBulan.max = th + "-12";
+    $("#arsipBulan").value = "";
     $("#arsipList").innerHTML = '<div class="empty">Memuat arsip ' + th + '…</div>';
-    try { await Promise.all([fetchList(col, "", "", th, 5000),
+    try { semuaRows = await fetchList(col, "", "", th, 5000); await Promise.all([fetchList(col, "", "", th, 5000),
       fetchList("distribusi", "", "", th, 5000).catch(() => []),
       fetchList("surat_distribusi", "", "", th, 5000).catch(() => [])]); } catch (err) { toast(err.message, true); }
-    renderList();
+    renderChipBulan(); renderList();
   });
-  $("#arsipBulan").addEventListener("change", renderList);
+  $("#arsipBulan").addEventListener("change", e => pilihBulanArsip(e.target.value));
   $("#arsipCari").addEventListener("input", renderList);
-  renderList();
+  renderChipBulan(); renderList();
 
   if (!editable) return;
   const toggleManual = (selName, wrapId) => {
