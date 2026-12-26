@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227i">
+<link rel="stylesheet" href="assets/style.css?v=20261227j">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -82,11 +82,9 @@
             <label>Tahun rekap
               <select data-tahun-select aria-label="Pilih tahun rekap"></select>
             </label>
-            <button class="btn btn-outline btn-sm" type="button" id="btnCetakRekap">Cetak Rekap</button>
-            <button class="btn btn-primary btn-sm" type="button" id="btnUnduhRekap">Unduh CSV</button>
           </div>
         </div>
-        <p class="muted small seksi-intro">Ringkasan total arsip tahun terpilih. Ganti tahun untuk membuka arsip sebelumnya; rincian per bulan tersedia pada Cetak Rekap dan Unduh CSV.</p>
+        <p class="muted small seksi-intro">Ringkasan total arsip tahun terpilih. Ganti tahun untuk membuka arsip sebelumnya.</p>
         <div id="rekapTahunanIsi" aria-live="polite"><p class="muted">Memuat rekap…</p></div>
       </section>
 
@@ -245,6 +243,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227i"></script>
+<script src="assets/app.js?v=20261227j"></script>
 </body>
 </html>

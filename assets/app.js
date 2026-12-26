@@ -3483,9 +3483,8 @@ function init() {
       gantiTahun(sel.value);
     }
   });
-  const btnCetakRekap = $("#btnCetakRekap"), btnUnduhRekap = $("#btnUnduhRekap");
-  if (btnCetakRekap) btnCetakRekap.addEventListener("click", () => cetakRekapTahun(state.tahunTerpilih));
-  if (btnUnduhRekap) btnUnduhRekap.addEventListener("click", () => unduhRekapCsv(state.tahunTerpilih));
+  /* Rekap Tahunan landing publik hanya untuk dilihat: tanpa Cetak/Unduh.
+     Cetak Rekap & Unduh CSV hanya di dashboard admin (renderRekapDashboard). */
   const ham = $("#btnHamburger"), topNav = $("#topNav");
   if (ham && topNav) {
     ham.addEventListener("click", () => {
