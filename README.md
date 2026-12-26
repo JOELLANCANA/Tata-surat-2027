@@ -635,3 +635,5 @@ perbedaan yang perlu diketahui:
   maupun lintas bulan pada Semua Bulan, ringkasan pemantauan total /
   sudah / belum terdistribusi. Dataset arsip lokal per tahun agar
   tidak tertimpa cache menu lain.
+- Seksi Layanan Persuratan dihilangkan dari landing page (27 Des 2026)
+  beserta tautan menu/footer/hero yang menunjuk ke sana.

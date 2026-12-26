@@ -3589,7 +3589,7 @@ function init() {
     const pengamat = new IntersectionObserver(entri => {
       entri.forEach(e => { if (e.isIntersecting) { e.target.classList.add("reveal-visible"); pengamat.unobserve(e.target); } });
     }, { threshold: 0.06 });
-    $$("#landing main > .band, #landing .layanan-card").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
+    $$("#landing main > .band").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
   }
   loadPublik();
   loadAgenda(false);
@@ -3983,8 +3983,8 @@ async function chatJawab(pertanyaan, gelembung) {
     return chatTeks("Login admin: tekan tombol “Login Admin” di kanan atas (atau menu Akses Cepat), pilih peran — Super Admin, Admin Surat Masuk, Admin Surat Keluar, Admin Distribusi, atau Admin SK — lalu masukkan kata sandi peran tersebut.") +
       chatTombolKe("Ke tombol Login Admin", "top");
   if (/layanan|prosedur|tata cara|cara (mengirim|kirim|mengajukan|urus)/.test(q))
-    return chatTeks("Layanan persuratan: surat masuk dicatat di buku agenda, diberi nomor agenda, didisposisikan, lalu diarsipkan; surat keluar diberi nomor resmi, ditandatangani pejabat berwenang, didistribusikan, dan salinannya diarsipkan. Rinciannya ada di seksi Layanan Persuratan.") +
-      chatTombolKe("Lihat Layanan", "layanan");
+    return chatTeks("Layanan persuratan: surat masuk dicatat di buku agenda, diberi nomor agenda, didisposisikan, lalu diarsipkan; surat keluar diberi nomor resmi, ditandatangani pejabat berwenang, didistribusikan, dan salinannya diarsipkan. ") +
+      chatTombolKe("Lihat Riwayat Surat", "riwayat");
   if (/pengumuman|kabar/.test(q)) return chatJawabPengumuman();
   if (/kendaraan|mobil|pinjam|armada/.test(q)) return chatJawabKendaraan(q);
   if (/agenda|aula|ruangan|jadwal|kegiatan|kosong|booking/.test(q)) return chatJawabAgenda(q);

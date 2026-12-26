@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227k">
+<link rel="stylesheet" href="assets/style.css?v=20261227l">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -25,7 +25,7 @@
         <span class="brand-text"><strong id="brandInstansi">UIN Ar-Raniry Banda Aceh</strong><small id="brandJudul">Sub Bagian Umum dan Rumah Tangga</small></span>
       </a>
       <nav class="top-nav" id="topNav" aria-label="Navigasi utama">
-        <a href="#top">Home</a><a href="#layanan">Layanan</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a>
+        <a href="#top">Home</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a>
       </nav>
       <button class="btn btn-primary btn-sm btn-login-top" id="btnLoginTop" type="button">Login Admin</button>
       <button class="hamburger" id="btnHamburger" type="button" aria-label="Buka menu" aria-expanded="false">☰</button>
@@ -38,7 +38,7 @@
           <p class="hero-pill"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt=""> Sub Bagian Umum dan Rumah Tangga - Tata Usaha &amp; Kearsipan</p>
           <h1 id="heroJudul">Manajemen Tata Persuratan dan Agenda Kegiatan</h1>
           <p class="hero-sub" id="heroSubjudul">Pencatatan surat masuk dan surat keluar, distribusi, arsip per bulan, serta pengumuman resmi — tertata rapi dalam satu layanan yang bersih dan mudah ditelusuri.</p>
-          <div class="hero-cta"><a class="btn btn-primary" href="#layanan">Lihat Layanan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
+          <div class="hero-cta"><a class="btn btn-primary" href="#rekap-tahunan">Rekap Tahunan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
           <div class="tahun-bar">
             <label class="tahun-pilih">Tahun arsip
               <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
@@ -62,13 +62,6 @@
         <div class="quick-grid" id="quickGrid"></div>
       </section>
 
-      <section id="layanan" class="section-plain band band-cream">
-        <h2 class="section-title">Layanan Persuratan</h2>
-        <div class="layanan-grid">
-          <article class="card layanan-card"><div class="layanan-ikon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div><h3>Persuratan Masuk</h3><p class="muted">Setiap surat yang diterima dicatat dalam buku agenda, diberi nomor agenda, lalu diteruskan sesuai disposisi pimpinan.</p><ol class="langkah"><li>Terima &amp; periksa kelengkapan surat</li><li>Catat nomor agenda dan tanggal terima</li><li>Disposisi ke bidang/unit tujuan</li><li>Arsipkan dan pantau status penyelesaian</li></ol></article>
-          <article class="card layanan-card"><div class="layanan-ikon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg></div><h3>Persuratan Keluar</h3><p class="muted">Surat keluar diberi nomor resmi, ditandatangani pejabat berwenang, kemudian didistribusikan dan diarsipkan salinannya.</p><ol class="langkah"><li>Susun draf dan beri nomor surat</li><li>Tanda tangan pejabat berwenang</li><li>Distribusi ke penerima tujuan</li><li>Arsipkan salinan beserta tanda terima</li></ol></article>
-        </div>
-      </section>
 
       <section id="galeri" class="card section band band-white">
         <div class="section-head"><h2 class="section-title">Galeri Surat per Bulan <span class="tahun-label"></span></h2><button class="view-all" type="button" id="galeriToggleTop">Lihat semua</button></div>
@@ -177,7 +170,7 @@
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="brand"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="" class="footer-logo"><span class="brand-text"><strong>UIN Ar-Raniry Banda Aceh</strong><small>Sub Bagian Umum dan Rumah Tangga</small></span></div>
-        <nav class="footer-nav"><a href="#top">Home</a><a href="#layanan">Layanan Persuratan</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a><button class="footer-login" type="button" data-login-info>Login Admin</button></nav>
+        <nav class="footer-nav"><a href="#top">Home</a><a href="#galeri">Galeri Surat</a><a href="#rekap-tahunan">Rekap Tahunan</a><a href="#riwayat">Riwayat Surat</a><a href="#distribusi-publik">Distribusi</a><a href="#arsip-sk">Arsip SK</a><a href="#pengumuman">Pengumuman</a><a href="#agenda">Agenda</a><a href="#informasi">Informasi</a><button class="footer-login" type="button" data-login-info>Login Admin</button></nav>
       </div>
     </footer>
 
@@ -243,6 +236,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227k"></script>
+<script src="assets/app.js?v=20261227l"></script>
 </body>
 </html>
