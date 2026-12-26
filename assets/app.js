@@ -409,35 +409,42 @@ function fileToBase64(file) {
 async function uploadFile(file, kategori, onProgress) {
   const base64 = await fileToBase64(file);
   const payload = { nama: file.name, mime: file.type || "application/octet-stream", base64: base64, kategori: kategori };
-  if (!onProgress || DEMO) return api("uploadFile", payload);
-  /* XMLHttpRequest agar kemajuan unggah terlihat (fetch tidak bisa);
-     batas waktu 2 menit agar tidak menggantung tanpa kepastian. */
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", API_URL, true);
-    xhr.setRequestHeader("Content-Type", "text/plain;charset=utf-8");
-    xhr.timeout = 120000;
-    xhr.upload.onprogress = e => {
-      if (e.lengthComputable) onProgress(Math.round(e.loaded / e.total * 100));
-    };
-    xhr.onload = () => {
-      let json;
-      try { json = JSON.parse(xhr.responseText); }
-      catch (e) { reject(new Error("Respons server tidak valid (HTTP " + xhr.status + ").")); return; }
-      if (!json || json.ok !== true) { reject(new Error((json && json.error) || "Upload gagal.")); return; }
-      try { localStorage.removeItem(CACHE_PUBLIK_KEY); } catch (e) {}
-      state.publikSig = "";
-      resolve(json.data);
-    };
-    xhr.onerror = () => reject(new Error("Tidak dapat menghubungi server saat upload. Periksa koneksi."));
-    xhr.ontimeout = () => reject(new Error("Upload melewati batas waktu 2 menit. Periksa koneksi lalu coba lagi."));
-    xhr.send(JSON.stringify({ action: "uploadFile", token: state.token || "", payload: payload }));
-  });
+  if (DEMO) return api("uploadFile", payload);
+  /* Apps Script kadang memutus koneksi di tengah redirect (terbukti di
+     uji langsung: payload 500 KB terputus, percobaan berikutnya OK),
+     jadi upload dicoba ulang otomatis sampai 3 kali lewat fetch yang
+     sama dengan aksi lain. Kemajuan ditampilkan sebagai perkiraan
+     yang bergerak selama menunggu server, bukan berhenti di 0%. */
+  let terakhir = null;
+  for (let percobaan = 1; percobaan <= 3; percobaan++) {
+    let timer = null, persen = 0;
+    try {
+      if (onProgress) {
+        onProgress(percobaan === 1 ? 2 : 5);
+        timer = setInterval(() => {
+          persen = Math.min(92, persen + Math.max(1, Math.round((92 - persen) / 6)));
+          onProgress(persen);
+        }, 700);
+      }
+      const hasil = await api("uploadFile", payload);
+      if (timer) clearInterval(timer);
+      if (onProgress) onProgress(100);
+      return hasil;
+    } catch (e) {
+      if (timer) clearInterval(timer);
+      terakhir = e;
+      const jaringan = /Tidak dapat menghubungi|Respons server tidak valid|Failed to fetch|NetworkError/i.test(e.message || "");
+      if (!jaringan || percobaan === 3) throw e;
+      if (onProgress) onProgress(5);
+      await new Promise(r => setTimeout(r, percobaan * 1500));
+    }
+  }
+  throw terakhir || new Error("Upload gagal.");
 }
 /* Kompres foto hero di browser sebelum kirim: sisi terpanjang maks.
-   1600px, JPEG kualitas 0,82. Foto ponsel beberapa MB menjadi ratusan
-   KB sehingga upload jauh lebih cepat; foto kecil tidak diperbesar dan
-   yang sudah kecil (<=1600px dan <=600KB) dikirim apa adanya. */
+   1280px, JPEG diturunkan bertahap sampai sekitar <=300 KB agar
+   upload ke Apps Script cepat dan jarang putus di tengah. Foto kecil
+   tidak diperbesar dan yang sudah kecil dikirim apa adanya. */
 async function kompresFotoHero(file) {
   const hasil = { file: file, nama: file.name, ukuranAwal: file.size, ukuranAkhir: file.size };
   try {
@@ -456,13 +463,17 @@ async function kompresFotoHero(file) {
       } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
     }
     if (!lebar || !tinggi) return hasil;
-    const skala = Math.min(1, 1600 / Math.max(lebar, tinggi));
-    if (skala === 1 && file.size <= 600 * 1024) return hasil;
+    const skala = Math.min(1, 1280 / Math.max(lebar, tinggi));
+    if (skala === 1 && file.size <= 300 * 1024) return hasil;
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(lebar * skala); canvas.height = Math.round(tinggi * skala);
     canvas.getContext("2d").drawImage(sumber, 0, 0, canvas.width, canvas.height);
     if (bmp && bmp.close) bmp.close();
-    const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", 0.82));
+    let blob = null;
+    for (const kualitas of [0.78, 0.68, 0.58, 0.48]) {
+      blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", kualitas));
+      if (blob && blob.size <= 300 * 1024) break;
+    }
     if (!blob || blob.size >= file.size) return hasil;
     hasil.file = new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
     hasil.ukuranAkhir = blob.size;
@@ -500,6 +511,19 @@ function parseFotoHero(v) {
   return list.map(x => typeof x === "string" ? { url: x, keterangan: "" }
       : { url: String((x && x.url) || ""), keterangan: String((x && x.keterangan) || "") })
     .filter(x => /^https:\/\//.test(x.url)).slice(0, 8);
+}
+/* Backend lama belum mengenal pengaturan.fotoHero dan publicData-nya
+   tidak mengirimkannya, tetapi ia mengirim pengumuman aktif. Daftar
+   foto hero karena itu juga disimpan sebagai satu record pengumuman
+   khusus berpenanda ini (aktif agar ikut terkirim ke landing), dan
+   record itu disembunyikan dari semua daftar pengumuman. Backend baru
+   tetap menerima pengaturan.fotoHero seperti sebelumnya. */
+const PENANDA_FOTO_HERO = "[FOTO_HERO_TATASURAT]";
+const adalahRecordFotoHero = p => !!p && String(p.judul || "").trim() === PENANDA_FOTO_HERO;
+const pengumumanTampil = rows => (rows || []).filter(p => !adalahRecordFotoHero(p));
+function fotoHeroDariPengumuman(rows) {
+  const rec = (rows || []).find(adalahRecordFotoHero);
+  return rec ? parseFotoHero(rec.isi) : [];
 }
 function urlFotoHero(url) {
   const u = String(url || "").trim();
@@ -782,7 +806,7 @@ function formatUkuranBerkas(v) {
   return (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
 }
 function renderPengumumanPublik() {
-  const rows = (state.publik && state.publik.pengumuman) || [];
+  const rows = pengumumanTampil(state.publik && state.publik.pengumuman);
   $("#pengumumanList").innerHTML = rows.length
     ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
     : '<div class="empty announce-empty"><strong>Belum ada pengumuman</strong><p class="muted">Pengumuman resmi dari petugas tata persuratan akan tampil di sini.</p></div>';
@@ -1399,7 +1423,7 @@ function renderArsipTercatat() {
       [tot.suratMasuk, tot.suratKeluar, tot.distribusi, tot.sk]
         .map((v, i) => angkaAtauStrip(v == null ? null : Number(v)) + " " + ["surat masuk", "surat keluar", "distribusi", "arsip SK"][i]).join(" · ")
       : "") +
-    " · " + (state.publik.pengumuman || []).length.toLocaleString("id-ID") + " pengumuman aktif";
+    " · " + pengumumanTampil(state.publik.pengumuman).length.toLocaleString("id-ID") + " pengumuman aktif";
 }
 function terapkanPublik(data, bulan, bulanDist, tahun) {
   bulanDist = bulanDist || bulan;
@@ -1413,7 +1437,10 @@ function terapkanPublik(data, bulan, bulanDist, tahun) {
   isiPemilihTahun();
   isiDropdownBulan();
   const peng = data.pengaturan || {};
-  renderHeroFoto(peng.fotoHero);
+  const fotoDariPeng = parseFotoHero(peng.fotoHero);
+  const fotoHeroAktif = fotoDariPeng.length ? fotoDariPeng : fotoHeroDariPengumuman(data.pengumuman);
+  data.pengaturan = Object.assign({}, peng, { fotoHero: fotoHeroAktif });
+  renderHeroFoto(fotoHeroAktif);
   const judulTampil = (peng.judul && peng.judul !== "TataSurat") ? peng.judul : (CFG.JUDUL || "Manajemen Tata Persuratan dan Agenda Kegiatan");
   $("#heroJudul").textContent = judulTampil;
   $("#brandInstansi").textContent = NAMA_INSTANSI;
@@ -1771,8 +1798,8 @@ async function viewRingkasan(main) {
     '<button class="btn btn-outline" data-go="rekap-tahunan">Rekap Tahunan ' + tahun + "</button>" +
     '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
     '<section class="card"><h2 class="section-title">Pengumuman Aktif</h2><div class="stack">' +
-    ((data.pengumuman || []).length
-      ? data.pengumuman.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
+    (pengumumanTampil(data.pengumuman).length
+      ? pengumumanTampil(data.pengumuman).map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
       : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
   isiPemilihTahun();
   $$("[data-go]", main).forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.go)));
@@ -2373,7 +2400,7 @@ async function viewSk(main) {
 /* Pengumuman */
 async function viewPengumuman(main) {
   const col = "pengumuman", editable = canEdit(col);
-  const rows = await fetchList(col);
+  const rows = pengumumanTampil(await fetchList(col));
   const edit = rows.find(r => r.id === state.editId[col]) || {};
   main.innerHTML = readOnlyNotice(col) +
     (editable
@@ -2459,11 +2486,11 @@ async function viewPenerima(main) {
 }
 
 /* Foto hero landing: KHUSUS Super Admin (menu disembunyikan untuk peran
-   lain dan backend menolak upload/simpan fotoHero dari peran lain).
-   Foto diunggah ke folder Drive pusat (kategori foto_hero), daftarnya
-   disimpan sebagai JSON di pengaturan.fotoHero. Setelah simpan dibaca
-   balik: backend lama yang belum mengenal fotoHero akan membuangnya
-   diam-diam, jadi kegagalan dilaporkan jujur, bukan pura-pura tersimpan. */
+   lain). Foto diunggah ke folder Drive pusat (kategori foto_hero,
+   folder bersama anyone-with-link sehingga tampil publik), daftarnya
+   disimpan sebagai JSON di pengaturan.fotoHero sekaligus record
+   pengumuman khusus agar backend lama pun menampilkannya di landing.
+   Setelah simpan dibaca balik; kegagalan dilaporkan jujur. */
 async function viewFotoHero(main) {
   if (state.role !== "super_admin") {
     main.innerHTML = '<section class="card"><h2 class="section-title">Foto Hero</h2>' +
@@ -2474,6 +2501,9 @@ async function viewFotoHero(main) {
   let peng = { judul: CFG.JUDUL || "", subjudul: CFG.SUBJUDUL || "", fotoHero: "[]" };
   try { const rows = await fetchList("pengaturan"); if (rows[0]) peng = rows[0]; } catch (e) { /* pakai config */ }
   let daftar = parseFotoHero(peng.fotoHero);
+  if (!daftar.length) {
+    try { daftar = fotoHeroDariPengumuman(await fetchList("pengumuman")); } catch (e) { /* abaikan */ }
+  }
   const gambar = pesan => {
     main.innerHTML =
       '<section class="card"><h2 class="section-title">Foto Hero Landing Page</h2>' +
@@ -2502,14 +2532,31 @@ async function viewFotoHero(main) {
     });
     const simpan = async () => {
       bacaKeterangan();
-      await api("save", { collection: "pengaturan", record: { id: "utama",
-        judul: peng.judul || CFG.JUDUL || "", subjudul: peng.subjudul || CFG.SUBJUDUL || "",
-        fotoHero: JSON.stringify(daftar) } });
-      const rows = await fetchList("pengaturan");
-      const tersimpan = parseFotoHero(rows[0] && rows[0].fotoHero);
+      /* Simpan ke dua tempat: pengaturan.fotoHero (backend baru) dan
+         record pengumuman khusus (backend lama, yang publicData-nya
+         mengirim pengumuman aktif ke landing). Cukup satu yang
+         terbukti tersimpan agar foto tampil. */
+      const hasilSimpan = await Promise.allSettled([
+        api("save", { collection: "pengaturan", record: { id: "utama",
+          judul: peng.judul || CFG.JUDUL || "", subjudul: peng.subjudul || CFG.SUBJUDUL || "",
+          fotoHero: JSON.stringify(daftar) } }),
+        api("save", { collection: "pengumuman", record: { id: "foto-hero-landing",
+          judul: PENANDA_FOTO_HERO, isi: JSON.stringify(daftar),
+          tanggal: hariIni(), aktif: true } })
+      ]);
+      let tersimpan = [];
+      try { tersimpan = fotoHeroDariPengumuman(await fetchList("pengumuman")); } catch (e) { /* cek pengaturan */ }
       if (JSON.stringify(tersimpan) !== JSON.stringify(daftar)) {
-        throw new Error("Backend belum menyimpan daftar foto (Code.gs lama belum mengenal fotoHero). " +
-          "Tempel Code.gs terbaru lalu deploy versi baru, kemudian simpan lagi. Foto yang terunggah sudah ada di Drive, tetapi belum tampil di landing page.");
+        try {
+          const rows = await fetchList("pengaturan");
+          tersimpan = parseFotoHero(rows[0] && rows[0].fotoHero);
+        } catch (e) { /* tetap gagal di bawah */ }
+      }
+      if (JSON.stringify(tersimpan) !== JSON.stringify(daftar)) {
+        const sebab = hasilSimpan.filter(h => h.status === "rejected")
+          .map(h => h.reason && h.reason.message).filter(Boolean).join("; ");
+        throw new Error("Daftar foto belum tersimpan di server" + (sebab ? " (" + sebab + ")" : "") +
+          ". Foto yang terunggah sudah ada di Drive; tekan Simpan lagi atau coba lagi sebentar.");
       }
       peng.fotoHero = JSON.stringify(daftar);
       if (state.publik && state.publik.pengaturan) state.publik.pengaturan.fotoHero = daftar;
@@ -2545,7 +2592,8 @@ async function viewFotoHero(main) {
       const baris = $$("[data-upload]", wadah);
       const gagal = [];
       let berikut = 0;
-      /* Paralel terbatas 3: cepat tanpa membanjiri Apps Script. */
+      /* Berurutan satu per satu: Apps Script mudah memutus koneksi
+         bila beberapa upload besar berjalan bersamaan. */
       const pekerja = async () => {
         while (berikut < files.length) {
           const i = berikut++;
@@ -2565,7 +2613,7 @@ async function viewFotoHero(main) {
           }
         }
       };
-      await Promise.all([pekerja(), pekerja(), pekerja()]);
+      await pekerja();
       if (daftar.length && files.length > gagal.length) {
         try {
           await simpan();
@@ -3027,7 +3075,7 @@ function chatJawabTerbaru(q) {
     chatTombolKe("Buka Riwayat Surat", keluar ? "riwayat-keluar" : "riwayat-masuk");
 }
 function chatJawabPengumuman() {
-  const rows = (state.publik && state.publik.pengumuman) || [];
+  const rows = pengumumanTampil(state.publik && state.publik.pengumuman);
   if (!state.publik) return chatTeks("Data pengumuman sedang dimuat, tunggu sebentar lalu tanya lagi ya.");
   if (!rows.length) return chatTeks("Belum ada pengumuman aktif saat ini.") + chatTombolKe("Buka Pengumuman", "pengumuman");
   return chatTeks("Pengumuman aktif (" + rows.length + "):") + chatDaftar(rows.slice(0, 3).map(p =>

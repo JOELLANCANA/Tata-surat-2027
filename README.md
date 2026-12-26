@@ -527,9 +527,13 @@ perbedaan yang perlu diketahui:
   dan swipe ponsel. Peran lain tidak melihat menu ini dan backend menolak
   upload kategori `foto_hero`/perubahan `fotoHero` dari peran selain
   Super Admin. Bila daftar kosong, foto bawaan Baiturrahman tampil.
-  Backend lama belum mengenal `fotoHero`: frontend membaca balik setelah
-  simpan dan melaporkan jujur bila belum tersimpan — tempel `Code.gs`
-  terbaru dan deploy versi baru agar upload foto hero aktif.
+  Backend lama belum mengenal `fotoHero` (26 Des 2026): daftar foto juga
+  disimpan sebagai record pengumuman khusus `[FOTO_HERO_TATASURAT]` yang
+  ikut terkirim `publicData` backend lama dan disembunyikan dari daftar
+  pengumuman, sehingga upload foto hero normal tanpa menunggu tempel
+  `Code.gs` baru. Upload dicoba ulang otomatis sampai 3 kali (Apps Script
+  kadang memutus koneksi di tengah redirect) dan foto dikompres di
+  browser ke maks. 1280px / sekitar 300 KB.
 
 - Landing page menampilkan maksimal **3 data terbaru** per halaman untuk
   Riwayat Surat Masuk, Riwayat Surat Keluar, Riwayat Distribusi, dan
