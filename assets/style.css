@@ -276,8 +276,6 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .site-footer{background:#f3e9d7;border-top:0;margin-top:0;padding:2rem 1rem calc(2rem + var(--safe-b))}
 .footer-inner{width:min(1152px,100%);margin-inline:auto;display:grid;gap:1rem}
 .footer-logo{width:48px;height:48px}
-.footer-nav{display:flex;flex-wrap:wrap;gap:1rem}
-.footer-nav a{font-size:14px;font-weight:600;color:var(--teal-dark);text-decoration:none}
 .role-card{display:flex;gap:.7rem;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:.8rem;cursor:pointer;background:#fff}
 .role-card:has(input:checked){border-color:var(--teal);background:var(--teal-soft)}
 .role-card input{width:auto;min-height:0;margin-top:.25rem}
@@ -326,7 +324,6 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .announce-empty{grid-column:1/-1;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
 .agenda-card{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:1rem}
 .agenda-card-head{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:space-between;align-items:center;background:var(--cream);border-radius:12px;padding:.7rem .9rem;margin-bottom:.6rem}
-.footer-login{background:none;border:0;font:inherit;font-size:14px;font-weight:700;color:var(--teal-dark);cursor:pointer;padding:0}
 .tampil-semua{gap:1rem;align-items:center;flex-wrap:wrap}
 .paginasi{justify-content:space-between}
 .paginasi-btn{display:inline-flex;align-items:center;gap:.6rem}
@@ -510,8 +507,6 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .info-grid{gap:1.1rem}
   .hero-photo img{border-radius:16px}
   .footer-inner{gap:.8rem}
-  .footer-nav{gap:.7rem 1rem}
-  .footer-nav a,.footer-login{min-height:44px;display:inline-flex;align-items:center}
   .role-card{padding:.85rem;border-radius:14px}
   input,select,textarea{font-size:16px}
 }
@@ -763,8 +758,6 @@ tbody tr:nth-child(even){background:#f7f2e7}
   .announce{padding:16px}
   .info-grid{gap:16px}
   .site-footer{padding:26px 18px calc(26px + var(--safe-b))}
-  .footer-nav{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
-  .footer-nav a,.footer-login{min-height:44px}
   .modal{border-radius:20px 20px 0 0}
 }
 @media(max-width:380px){
@@ -925,8 +918,6 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .site-footer{background:linear-gradient(180deg,#063d26,var(--uin-hijau-tua));color:#f3ecd9;border-top:3px solid var(--uin-emas)}
 .site-footer .brand-text strong{color:#fff}
 .site-footer .brand-text small{color:#d8e6d2}
-.footer-nav a,.footer-login{color:#f0d98c}
-.footer-nav a:hover,.footer-login:hover{color:#fff}
 .bukti-kop{border-bottom:3px double var(--uin-hijau-tua)}
 @media print{.bukti-kop{border-bottom-color:#000}}
 

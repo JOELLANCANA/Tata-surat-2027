@@ -647,3 +647,8 @@ perbedaan yang perlu diketahui:
   foto unggahan admin), lalu blok tombol Rekap Tahunan/Galeri Surat
   per Bulan + Tahun arsip + Statistik + bulan ini + sinkronisasi
   terakhir tepat di bawah Hero, sebelum Akses Cepat dan seksi lain.
+- Footer landing (27 Des 2026): baris tautan footer (Home, Galeri
+  Surat, Rekap Tahunan, Riwayat Surat, Distribusi, Arsip SK,
+  Pengumuman, Agenda, Informasi, Login Admin) dihilangkan; footer
+  hanya memuat institusi, alamat resmi, dan keterangan login admin
+  internal. Menu atas dan Akses Cepat tidak berubah.
