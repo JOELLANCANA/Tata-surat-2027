@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227aa">
+<link rel="stylesheet" href="assets/style.css?v=20261227ab">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -104,10 +104,20 @@
         <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
       </section>
 
-      <section id="statistik-kategori" class="card section band band-white">
-        <div class="section-head"><h2 class="section-title">Statistik Surat per Kategori <span class="tahun-label"></span></h2></div>
-        <p class="muted small seksi-intro">Jumlah surat masuk dan keluar menurut topik perihal pada tahun terpilih. Ketuk baris kategori untuk memfilter Riwayat Surat. Surat Rahasia tidak dihitung per kategori agar isinya tidak bocor.</p>
-        <div id="statistikKategoriIsi" aria-live="polite"><p class="muted">Memuat statistik kategori…</p></div>
+      <section id="statistik-kategori" class="card section band band-white statistik-auto-hidden">
+        <div class="section-head statistik-head">
+          <div class="statistik-head-teks">
+            <h2 class="section-title">Statistik Surat per Kategori <span class="tahun-label"></span></h2>
+            <p class="muted small statistik-ringkasan" id="statistikKategoriRingkasan">Memuat ringkasan kategori…</p>
+          </div>
+          <button class="statistik-toggle" type="button" id="statistikKategoriToggle" aria-expanded="false" aria-controls="statistikKategoriPanel"><span class="statistik-toggle-label">Buka statistik</span><span class="statistik-toggle-chevron" aria-hidden="true">▾</span></button>
+        </div>
+        <div class="statistik-panel" id="statistikKategoriPanel" hidden>
+          <div class="statistik-panel-inner">
+            <p class="muted small seksi-intro">Jumlah surat masuk dan keluar menurut topik perihal pada tahun terpilih. Ketuk baris kategori untuk memfilter Riwayat Surat. Surat Rahasia tidak dihitung per kategori agar isinya tidak bocor.</p>
+            <div id="statistikKategoriIsi" aria-live="polite"><p class="muted">Memuat statistik kategori…</p></div>
+          </div>
+        </div>
       </section>
 
       <section id="pengumuman" class="card section band band-cream">
@@ -319,6 +329,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227aa"></script>
+<script src="assets/app.js?v=20261227ab"></script>
 </body>
 </html>

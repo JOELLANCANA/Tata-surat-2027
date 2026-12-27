@@ -1265,11 +1265,18 @@ function renderStatistikKategori() {
   const totMasuk = baris.reduce((a, r) => a + r.masuk, 0);
   const totKeluar = baris.reduce((a, r) => a + r.keluar, 0);
   const totSemua = totMasuk + totKeluar;
+  const ringkasan = $("#statistikKategoriRingkasan");
   if (!baris.length) {
+    if (ringkasan) ringkasan.textContent =
+      "Statistik kategori tahun " + th + " sedang dimuat…";
     el.innerHTML = '<p class="muted">Statistik kategori tahun ' + th +
       " sedang dimuat dari server…</p>";
     return;
   }
+  if (ringkasan) ringkasan.textContent = baris.length + " kategori · " +
+    totSemua.toLocaleString("id-ID") + " surat terkategori tahun " + th +
+    " (" + totMasuk.toLocaleString("id-ID") + " masuk, " +
+    totKeluar.toLocaleString("id-ID") + " keluar).";
   const persen = n => totSemua ? (n / totSemua * 100).toLocaleString("id-ID",
     { maximumFractionDigits: 1 }) + "%" : "—";
   const lengkap = bulanAda.length >= bulanTahun.length;
@@ -1312,6 +1319,50 @@ function renderStatistikKategori() {
     tr.addEventListener("keydown", e => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); terapkan(); }
     });
+  });
+}
+/* Statistik kategori auto hidden: awalnya tertutup (judul, ringkasan
+   singkat, tombol Buka), tabel lengkap terbuka dengan animasi halus.
+   Pilihan terbuka/tertutup diingat di perangkat. */
+const KUNCI_STATISTIK_KATEGORI = "tatasurat_statistik_kategori_terbuka_v1";
+function setStatistikKategoriTerbuka(terbuka, simpan) {
+  const seksi = $("#statistik-kategori");
+  const panel = $("#statistikKategoriPanel");
+  const tombol = $("#statistikKategoriToggle");
+  if (!seksi || !panel || !tombol) return;
+  tombol.setAttribute("aria-expanded", terbuka ? "true" : "false");
+  const label = tombol.querySelector(".statistik-toggle-label");
+  if (label) label.textContent = terbuka ? "Tutup statistik" : "Buka statistik";
+  if (simpan) {
+    try { localStorage.setItem(KUNCI_STATISTIK_KATEGORI, terbuka ? "1" : "0"); }
+    catch (e) { /* penyimpanan penuh/diblokir: abaikan */ }
+  }
+  if (terbuka) {
+    panel.hidden = false;
+    /* Paksa reflow agar transisi grid berjalan dari keadaan tertutup. */
+    void panel.offsetHeight;
+    seksi.classList.add("terbuka");
+  } else {
+    seksi.classList.remove("terbuka");
+    const sembunyikan = () => {
+      if (!seksi.classList.contains("terbuka")) panel.hidden = true;
+    };
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) sembunyikan();
+    else setTimeout(sembunyikan, 470);
+  }
+}
+function pasangStatistikKategoriToggle() {
+  const tombol = $("#statistikKategoriToggle");
+  if (!tombol) return;
+  let terbuka = false;
+  try { terbuka = localStorage.getItem(KUNCI_STATISTIK_KATEGORI) === "1"; }
+  catch (e) { terbuka = false; }
+  /* Tautan langsung ke seksi ini membuka tabelnya sekalian. */
+  if (location.hash === "#statistik-kategori") terbuka = true;
+  setStatistikKategoriTerbuka(terbuka, false);
+  tombol.addEventListener("click", () => {
+    setStatistikKategoriTerbuka(
+      tombol.getAttribute("aria-expanded") !== "true", true);
   });
 }
 function setRiwayatTab(tab) {
@@ -4182,6 +4233,7 @@ function init() {
   const selKategoriRiwayat = $("#riwayatKategori");
   if (selKategoriRiwayat) selKategoriRiwayat.innerHTML = opsiKategoriHtml(state.riwayatKategori);
   pasangNotifikasi();
+  pasangStatistikKategoriToggle();
   /* Foto unggahan terakhir dari cache perangkat tampil seketika;
      tanpa cache tidak ada foto bawaan yang muncul sekilas. */
   const cacheFoto = bacaCacheFotoLanding();

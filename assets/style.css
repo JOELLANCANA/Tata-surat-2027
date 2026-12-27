@@ -1734,3 +1734,42 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   .agenda-col .agenda-btn:hover,.agenda-col .agenda-btn:active{transform:none}
 }
 @media print{.agenda-col .agenda-btn{transform:none;box-shadow:none;border:1px solid #d8bd76}}
+
+/* ===== Statistik Surat per Kategori auto hidden (27 Des 2026) =====
+   Awalnya tertutup: hanya judul, ringkasan singkat, dan tombol
+   Buka/Tutup. Tabel lengkap terbuka dengan animasi halus. */
+#statistik-kategori .statistik-head{align-items:center;margin-bottom:0}
+#statistik-kategori .statistik-head-teks{min-width:0}
+#statistik-kategori .section-title{margin-bottom:2px}
+.statistik-ringkasan{margin:0}
+.statistik-toggle{flex:none;display:inline-flex;align-items:center;gap:8px;
+  min-height:46px;padding:10px 18px;border-radius:999px;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:800;color:#fff;
+  border:1px solid var(--uin-emas,#c9a227);
+  background:linear-gradient(180deg,#0a8a44,#007a3d);
+  box-shadow:0 4px 12px rgba(0,77,46,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+.statistik-toggle:hover{filter:brightness(1.06)}
+.statistik-toggle:active{transform:scale(.97)}
+.statistik-toggle:focus-visible{outline:3px solid var(--uin-emas,#c9a227);outline-offset:2px}
+.statistik-toggle-chevron{display:inline-block;font-size:16px;line-height:1;
+  transition:transform .35s ease}
+#statistik-kategori.terbuka .statistik-toggle-chevron{transform:rotate(180deg)}
+.statistik-panel{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;
+  transition:grid-template-rows .45s ease,opacity .35s ease,visibility 0s linear .45s}
+.statistik-panel[hidden]{display:none}
+#statistik-kategori.terbuka .statistik-panel{grid-template-rows:1fr;opacity:1;
+  visibility:visible;transition:grid-template-rows .45s ease,opacity .35s ease}
+.statistik-panel-inner{overflow:hidden;min-height:0;padding-top:12px}
+@media(max-width:767px){
+  #statistik-kategori .statistik-head{display:flex;flex-wrap:nowrap;gap:12px}
+  .statistik-toggle{min-height:48px;padding:10px 16px}
+}
+@media(prefers-reduced-motion:reduce){
+  .statistik-panel,#statistik-kategori.terbuka .statistik-panel{transition:none}
+  .statistik-toggle-chevron{transition:none}
+  .statistik-toggle:active{transform:none}
+}
+@media print{
+  .statistik-toggle{display:none!important}
+  .statistik-panel{display:block!important;opacity:1;visibility:visible}
+}

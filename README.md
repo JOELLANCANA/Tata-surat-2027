@@ -734,3 +734,10 @@ perbedaan yang perlu diketahui:
 - Agenda model Notes (27 Des 2026): tombol Agenda Terdekat dan
   Pinjam Kendaraan Terdekat memakai latar sticky notes kuning
   yang sama dengan Galeri, tetap jelas diketuk dan membuka rincian.
+- Statistik kategori auto hidden (27 Des 2026): seksi Statistik
+  Surat per Kategori awalnya tertutup, hanya judul, ringkasan
+  singkat (jumlah kategori dan surat terkategori tahun terpilih),
+  dan tombol Buka/Tutup statistik; tabel lengkap terbuka dengan
+  animasi halus, pilihan terbuka/tertutup diingat di perangkat,
+  angka mengikuti tahun terpilih, ketuk baris tetap memfilter.
+  Aset `?v=20261227ab`.
