@@ -724,3 +724,10 @@ perbedaan yang perlu diketahui:
   status kendaraan, panah ketuk); diketuk membuka rincian agenda
   atau peminjaman kendaraan beserta tautan Kalender Agenda.
   Aset `?v=20261227y`.
+- Galeri model Notes (27 Des 2026): kartu Galeri Surat per Bulan
+  menjadi sticky notes kertas kuning lembut dengan strip perekat
+  di atas, sedikit miring bergantian, bayangan kertas, dan sudut
+  bawah terangkat; nama bulan, badge total, progress, angka
+  Masuk/Keluar/Distribusi, dan tombol Riwayat tetap terbaca,
+  bulan terpilih menonjol, ponsel 2 kolom, desktop grid.
+  Aset `?v=20261227z`.

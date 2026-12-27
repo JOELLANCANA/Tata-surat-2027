@@ -1634,3 +1634,68 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   .agenda-btn:hover,.agenda-btn:active{transform:none}
 }
 @media print{.agenda-btn{box-shadow:none}}
+
+/* ===== Galeri Surat per Bulan model sticky Notes (27 Des 2026) ===== */
+#galeri .galeri-grid{gap:16px 14px;padding:8px 4px 12px}
+#galeri .galeri-card{position:relative;isolation:isolate;overflow:visible;
+  padding:34px 14px 13px;border:0;border-radius:3px 3px 14px 3px;
+  color:#26301f;
+  background:linear-gradient(180deg,#fff3a6 0,#ffec8f 52%,#ffe978 100%);
+  box-shadow:0 12px 18px rgba(87,69,10,.20),0 3px 6px rgba(87,69,10,.16),
+    inset 0 1px 0 rgba(255,255,255,.75);
+  transform:rotate(-.7deg);
+  transition:transform .18s ease,box-shadow .18s ease}
+#galeri .galeri-card:nth-child(even){transform:rotate(.7deg);
+  background:linear-gradient(180deg,#fff6b8 0,#fff09a 52%,#ffe982 100%)}
+#galeri .galeri-card:nth-child(3n){transform:rotate(-.35deg)}
+#galeri .galeri-card:nth-child(4n){transform:rotate(.45deg)}
+/* Strip perekat di atas kertas */
+#galeri .galeri-card::before{content:"";position:absolute;z-index:0;
+  top:0;left:0;right:0;height:24px;border-radius:3px 3px 0 0;
+  background:linear-gradient(180deg,rgba(255,255,255,.58),rgba(255,255,255,.16) 62%,rgba(190,151,24,.13));
+  border-bottom:1px solid rgba(190,151,24,.18);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.85)}
+/* Sudut bawah terangkat halus */
+#galeri .galeri-card::after{content:"";position:absolute;z-index:0;
+  right:0;bottom:0;width:30px;height:30px;pointer-events:none;
+  border-radius:14px 0 14px 0;
+  background:linear-gradient(315deg,transparent 49%,rgba(255,255,255,.62) 50%,rgba(214,178,55,.38) 100%);
+  box-shadow:-4px -4px 8px rgba(87,69,10,.12)}
+#galeri .galeri-card>*{position:relative;z-index:1}
+#galeri .galeri-card:hover{transform:rotate(0) translateY(-4px);
+  box-shadow:0 18px 26px rgba(87,69,10,.24),0 5px 9px rgba(87,69,10,.16),
+    inset 0 1px 0 rgba(255,255,255,.8)}
+#galeri .galeri-card:active{transform:rotate(0) translateY(1px) scale(.99);
+  box-shadow:0 6px 12px rgba(87,69,10,.20),inset 0 2px 6px rgba(87,69,10,.14)}
+#galeri .galeri-head strong{font-size:15px;color:#33400f}
+#galeri .galeri-head .badge.beige{background:rgba(255,255,255,.72);color:#6d5200;
+  border:1px solid rgba(169,127,20,.35);box-shadow:inset 0 1px 0 #fff}
+#galeri .galeri-bar{background:rgba(109,82,0,.18);box-shadow:inset 0 1px 2px rgba(87,69,10,.20)}
+#galeri .galeri-bar span{background:linear-gradient(90deg,#0a8a44,#004d2e)}
+#galeri .galeri-row{color:#66551a}
+#galeri .galeri-row span{color:#7a5c00}
+#galeri .galeri-row strong{color:#26301f}
+#galeri .galeri-btn{background:rgba(255,255,255,.68);color:#004d2e;
+  border:1px solid rgba(0,122,61,.28);
+  box-shadow:inset 0 1px 0 #fff,0 2px 5px rgba(87,69,10,.14)}
+#galeri .galeri-btn:hover{background:rgba(255,255,255,.92)}
+/* Bulan terpilih/terbaru menonjol: kertas lebih terang + pin hijau */
+#galeri .galeri-card.active{outline:2px solid rgba(0,122,61,.72);outline-offset:-2px;
+  background:linear-gradient(180deg,#fff9c9 0,#fff3a6 52%,#ffec8f 100%);
+  box-shadow:0 16px 24px rgba(0,77,46,.24),0 4px 8px rgba(87,69,10,.18),
+    inset 0 1px 0 rgba(255,255,255,.9)}
+#galeri .galeri-card.active .galeri-head strong{color:#004d2e}
+@media(max-width:767px){
+  #galeri .galeri-grid{gap:14px 10px;padding:8px 3px 12px}
+  #galeri .galeri-card{padding:32px 11px 11px}
+  #galeri .galeri-head strong{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  #galeri .galeri-card{transition:none}
+  #galeri .galeri-card,#galeri .galeri-card:nth-child(even),
+  #galeri .galeri-card:nth-child(3n),#galeri .galeri-card:nth-child(4n),
+  #galeri .galeri-card:hover,#galeri .galeri-card:active{transform:none}
+}
+@media print{
+  #galeri .galeri-card{transform:none;box-shadow:none;border:1px solid #d8bd76}
+}
