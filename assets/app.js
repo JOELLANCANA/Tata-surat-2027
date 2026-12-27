@@ -730,7 +730,7 @@ function renderInfoFoto(foto) {
 function urlFotoHero(url) {
   const u = String(url || "").trim();
   const drive = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);
-  if (drive) return "https://drive.google.com/thumbnail?id=" + drive[1] + "&sz=w1600";
+  if (drive) return "https://drive.google.com/thumbnail?id=" + drive[1] + "&sz=w1024";
   return u;
 }
 /* Slideshow foto hero gaya animasi push: trek foto bergeser mendorong
@@ -1468,18 +1468,24 @@ async function lengkapiRingkasanBulan() {
     for (let percobaan = 0; percobaan < 2 && target.length &&
          !state.ringkasanCakupanTahun[String(th)]; percobaan++) {
       if (percobaan) await new Promise(res => setTimeout(res, 1500));
-      await Promise.all(target.map(async ym => {
-        try {
-          const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
-          serapDataTahun(data);
-          if (!serapRingkasanBackend(data.ringkasanBulan)) {
-            catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length,
-              (data.distribusi || []).length, null);
-          }
-          simpanCacheRingkasan();
-          segarkan();
-        } catch (e) { /* dicoba lagi pada percobaan/polling berikutnya */ }
-      }));
+      /* Dua bulan sekali jalan dengan jeda: 11 permintaan besar paralel
+         membuat ponsel/APK macet (jaringan + parse JSON + render serentak). */
+      for (let i = 0; i < target.length; i += 2) {
+        if (document.hidden) break;
+        await Promise.all(target.slice(i, i + 2).map(async ym => {
+          try {
+            const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
+            serapDataTahun(data);
+            if (!serapRingkasanBackend(data.ringkasanBulan)) {
+              catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length,
+                (data.distribusi || []).length, null);
+            }
+          } catch (e) { /* dicoba lagi pada percobaan/polling berikutnya */ }
+        }));
+        simpanCacheRingkasan();
+        segarkan();
+        await new Promise(res => setTimeout(res, 350));
+      }
       target = bulanDalamTahun(th).filter(belumLengkap);
     }
     state.ringkasanGagalTahun[String(th)] =
@@ -1727,7 +1733,9 @@ function bacaCachePublik(tahun, bulan, bulanDist) {
   } catch (e) { return null; }
 }
 function simpanCachePublik(tahun, bulan, bulanDist, data) {
-  try { localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ tahun: tahun, bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data })); } catch (e) { /* kuota penuh: abaikan */ }
+  const tulis = () => { try { localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ tahun: tahun, bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data })); } catch (e) { /* kuota penuh: abaikan */ } };
+  if (window.requestIdleCallback) requestIdleCallback(tulis, { timeout: 3000 });
+  else setTimeout(tulis, 800);
 }
 function skeletonPublik() {
   const skel = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="muted small">Memuat data terbaru…</p>';
@@ -1861,8 +1869,8 @@ async function loadPublik(opsi) {
     /* Lengkapi jumlah bulan lain tahun terpilih saat peramban senggang
        agar landing tidak melambat (backend baru mengirim sekaligus). */
     const jalan = () => lengkapiRingkasanBulan();
-    if (window.requestIdleCallback) requestIdleCallback(jalan, { timeout: 1500 });
-    else setTimeout(jalan, 600);
+    if (window.requestIdleCallback) requestIdleCallback(jalan, { timeout: 6000 });
+    else setTimeout(jalan, 4000);
   }
 }
 /* Real-time: perbarui diam-diam tiap 45 detik saat tab terlihat dan
@@ -1871,7 +1879,9 @@ async function loadPublik(opsi) {
    banner notifikasi di atas landing page (dan di APK). */
 setInterval(() => {
   if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
-  if (!document.hidden && !$("#landing").hidden) loadAgenda(false);
+  /* Agenda digeser 20 detik agar tidak berebut jaringan/CPU dengan
+     publicData; datanya sendiri cukup segar 5 menit. */
+  setTimeout(() => { if (!document.hidden && !$("#landing").hidden) loadAgenda(false); }, 20000);
 }, 45000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
@@ -3612,9 +3622,10 @@ function init() {
   $$("[data-riwayat-tab]").forEach(b => b.addEventListener("click", () => setRiwayatTab(b.dataset.riwayatTab)));
   $("#riwayatBulan").addEventListener("change", () => { state.halaman.riwayat = 1; renderGaleri(); loadPublik(); });
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });
-  $("#riwayatCari").addEventListener("input", () => { state.halaman.riwayat = 1; renderRiwayat(); });
-  $("#distribusiCari").addEventListener("input", () => { state.halaman.distribusi = 1; renderDistribusiPublik(); });
-  ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", () => { state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik(); }));
+  const tundaCari = (fn) => { let t = null; return () => { clearTimeout(t); t = setTimeout(fn, 180); }; };
+  $("#riwayatCari").addEventListener("input", tundaCari(() => { state.halaman.riwayat = 1; renderRiwayat(); }));
+  $("#distribusiCari").addEventListener("input", tundaCari(() => { state.halaman.distribusi = 1; renderDistribusiPublik(); }));
+  ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", tundaCari(() => { state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik(); })));
   /* Tahun SK adalah saringan lokal Arsip SK (bawaan mengikuti pemilih
      tahun global; "Semua tahun" hanya melonggarkan seksi ini). */
   $("#skTahun").addEventListener("change", () => {
@@ -3656,7 +3667,7 @@ function init() {
     $$("#landing main > .band").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
   }
   loadPublik();
-  loadAgenda(false);
+  setTimeout(() => loadAgenda(false), 2500);
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);

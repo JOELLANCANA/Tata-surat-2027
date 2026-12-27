@@ -1187,3 +1187,16 @@ tbody tr:nth-child(even){background:#f7f2e7}
 .chip-bulan:active{transform:translateY(1px)}
 .chip-bulan.aktif{background:linear-gradient(180deg,#0a8a4a,#007a3d);color:#fff;border-color:#c9a227;box-shadow:0 3px 8px rgba(0,77,46,.3),inset 0 1px 0 rgba(255,255,255,.35)}
 @media (prefers-reduced-motion:reduce){.chip-bulan{transition:none}}
+
+/* Performa ponsel/APK: blur header lengket dan bayangan besar membuat
+   WebView macet saat gulir. Di layar kecil pakai latar solid dan
+   bayangan ringan; seksi di bawah layar dirender saat mendekat. */
+*{ -webkit-tap-highlight-color:transparent; }
+button,a,input,select,textarea{touch-action:manipulation}
+@media(max-width:900px){
+  .site-header,.dash-header,.dash-bottom-nav{backdrop-filter:none;-webkit-backdrop-filter:none;background:#fffdf7}
+  .band,.card,.galeri-card,.sk-card,.agenda-col,.stat,.quick{box-shadow:0 2px 8px rgba(0,77,46,.08),inset 0 1px 0 #fff}
+  #landing main>.band{content-visibility:auto;contain-intrinsic-size:auto 640px}
+  .hero-slide-track{will-change:transform}
+  .reveal-init{opacity:1;transform:none}
+}

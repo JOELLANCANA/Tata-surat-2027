@@ -637,3 +637,9 @@ perbedaan yang perlu diketahui:
   tidak tertimpa cache menu lain.
 - Seksi Layanan Persuratan dihilangkan dari landing page (27 Des 2026)
   beserta tautan menu/footer/hero yang menunjuk ke sana.
+- Performa ponsel/APK (27 Des 2026): ringkasan bulan dimuat 2 bulan
+  sekali jalan dengan jeda (bukan 11 paralel), agenda digeser dari
+  polling utama, blur header/bayangan berat dimatikan di layar kecil,
+  seksi bawah layar dirender saat mendekat, pencarian di-debounce,
+  foto hero w1024. APK v1.4: akselerasi GPU WebView, pra-raster,
+  zoom cubit mati, timer dijeda saat aplikasi di latar.
