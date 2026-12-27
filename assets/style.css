@@ -1847,3 +1847,10 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 
 /* Nama+ukuran berkas yang terpilih dari pemilih APK/browser. */
 .berkas-terpilih{display:block;margin-top:4px;color:#007a3d;font-weight:600;overflow-wrap:anywhere}
+
+/* Informasi Terbaru: berkas unduhan publik. */
+.info-berkas{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;margin-top:.6rem;padding:.6rem .75rem;border:1px dashed #c9a227;border-radius:12px;background:#fbf6e9}
+.info-berkas-nama{font-weight:700;color:#004d2e;overflow-wrap:anywhere}
+.info-berkas-aksi{display:flex;gap:.45rem;flex-wrap:wrap}
+.info-berkas-gambar{display:block;max-width:100%;max-height:320px;border-radius:12px;margin-top:.6rem;object-fit:cover}
+.checkline{display:flex;gap:.45rem;align-items:center;margin-top:.4rem;font-weight:600}

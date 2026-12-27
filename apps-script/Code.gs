@@ -97,7 +97,7 @@ var COLLECTIONS = {
   },
   pengumuman: {
     sheet: 'Pengumuman',
-    fields: ['id', 'judul', 'isi', 'tanggal', 'aktif', 'createdAt', 'updatedAt']
+    fields: ['id', 'judul', 'isi', 'tanggal', 'aktif', 'kategoriInfo', 'berkasUrl', 'namaBerkas', 'ukuranBerkas', 'createdAt', 'updatedAt']
   },
   penerima: {
     sheet: 'Penerima',
@@ -148,7 +148,9 @@ var UPLOAD_PERMISSIONS = {
   sk: ['super_admin', 'admin_sk'],
   foto_distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
   // Foto hero landing page: hanya Super Admin.
-  foto_hero: ['super_admin']
+  foto_hero: ['super_admin'],
+  // Berkas Informasi Terbaru (edaran/undangan): semua admin, publik unduh.
+  informasi: ALL_ROLES
 };
 
 var DEFAULT_PENGATURAN = {
@@ -779,6 +781,8 @@ function uploadFile_(token, payload) {
   var subfolderName = kategori === 'sk' ? 'SK'
     : kategori === 'foto_distribusi' ? 'Foto Distribusi'
     : kategori === 'foto_hero' ? 'Foto Hero'
+    : kategori === 'informasi' ? 'Informasi Terbaru'
+    : kategori === 'lampiran' ? 'Lampiran Surat'
     : sanitizeFolderName_(kategori);
   var subfolder = getOrCreateSubfolder_(folder, subfolderName);
 
@@ -786,8 +790,9 @@ function uploadFile_(token, payload) {
   var blob = Utilities.newBlob(bytes, mime, nama);
   var file = subfolder.createFile(blob);
 
-  if (kategori === 'sk' || kategori === 'foto_hero') {
-    // PDF SK dan foto hero tampil di halaman publik.
+  if (kategori === 'sk' || kategori === 'foto_hero' || kategori === 'informasi') {
+    // PDF SK, foto hero, dan berkas Informasi Terbaru untuk publik.
+    // Kategori lain (foto distribusi, lampiran) tetap privat.
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   }
 
@@ -1210,7 +1215,8 @@ function publicData_(payload) {
     ['nomorSurat', 'judulSurat', 'tanggal', 'namaPenerima', 'jabatan', 'instansiPenerima', 'status', 'lampiranUrl']);
   data.arsipSk = pickFields_(data.arsipSk,
     ['nomorSk', 'tanggalSk', 'judul', 'kategori', 'penandatangan', 'pdfUrl', 'ukuranBerkas']);
-  data.pengumuman = pickFields_(data.pengumuman, ['judul', 'isi', 'tanggal']);
+  data.pengumuman = pickFields_(data.pengumuman,
+    ['judul', 'isi', 'tanggal', 'kategoriInfo', 'berkasUrl', 'namaBerkas', 'ukuranBerkas']);
   if (cache) {
     try {
       var teks = JSON.stringify(data), ukuran = 80000, jumlah = Math.ceil(teks.length / ukuran), peta = {};

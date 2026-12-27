@@ -885,7 +885,11 @@ function tipeBerkas(file) {
   const ext = String((file && file.name) || "").toLowerCase().match(/\.([a-z0-9]+)$/);
   const peta = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
     webp: "image/webp", gif: "image/gif", bmp: "image/bmp",
-    heic: "image/heic", heif: "image/heif", pdf: "application/pdf" };
+    heic: "image/heic", heif: "image/heif", pdf: "application/pdf",
+    doc: "application/msword",
+    docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xls: "application/vnd.ms-excel",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
   return (ext && peta[ext[1]]) || "application/octet-stream";
 }
 const berkasGambar = file => /^image\//.test(tipeBerkas(file));
@@ -1202,7 +1206,7 @@ function renderQuick() {
     ["galeri", "Galeri", "", "#galeri", ""],
     ["distribusi", "Distribusi", "", "#distribusi-publik", ""],
     ["sk", "SK", "", "#arsip-sk", ""],
-    ["pengumuman", "Kabar", "", "#pengumuman", ""],
+    ["pengumuman", "Info", "", "#pengumuman", ""],
     ["agenda", "Agenda", "", "#agenda", ""],
     ["login", "Login", "", "", "login"]
   ];
@@ -1601,11 +1605,63 @@ function formatUkuranBerkas(v) {
   if (n < 1024 * 1024) return (n / 1024).toLocaleString("id-ID", { maximumFractionDigits: 0 }) + " KB";
   return (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
 }
+/* ---------- Informasi Terbaru (pengumuman + berkas unduhan publik) ----------
+   Memakai record pengumuman yang sudah ada agar kompatibel backend lama:
+   keterangan berkas (tautan Drive, nama, ukuran, kategori) disimpan
+   sebagai penanda JSON di akhir isi, dan juga sebagai field tersendiri
+   untuk backend baru. Penanda disembunyikan dari semua tampilan. Berkas
+   diunggah kategori "informasi" ke subfolder Informasi Terbaru di Drive
+   folder pusat Tata surat 2027 sebagai arsip, untuk diunduh publik. */
+const PENANDA_BERKAS_INFO = "[BERKAS_TATASURAT]";
+const KATEGORI_INFO = ["Pengumuman", "Surat Edaran", "Undangan", "Informasi Lainnya"];
+function parseInfoTerbaru(p) {
+  let isi = String((p && p.isi) || ""), berkas = null, kategori = (p && p.kategoriInfo) || "";
+  const i = isi.indexOf(PENANDA_BERKAS_INFO);
+  if (i >= 0) {
+    try { berkas = JSON.parse(isi.slice(i + PENANDA_BERKAS_INFO.length).trim()); } catch (e) { berkas = null; }
+    isi = isi.slice(0, i).replace(/\s+$/, "");
+  }
+  if (!berkas && p && p.berkasUrl)
+    berkas = { url: p.berkasUrl, nama: p.namaBerkas || "Berkas", ukuran: p.ukuranBerkas || "" };
+  if (berkas && berkas.kategori && !kategori) kategori = berkas.kategori;
+  if (berkas && !/^(https:\/\/|data:)/.test(String(berkas.url || ""))) berkas = null;
+  return { isi: isi, berkas: berkas, kategori: kategori || "Pengumuman" };
+}
+function isiDenganBerkasInfo(isi, berkas, kategori) {
+  const bersih = String(isi || "").split(PENANDA_BERKAS_INFO)[0].replace(/\s+$/, "");
+  if (!berkas && (!kategori || kategori === "Pengumuman")) return bersih;
+  const meta = Object.assign({}, berkas || {}, { kategori: kategori || "Pengumuman" });
+  return bersih + "\n" + PENANDA_BERKAS_INFO + JSON.stringify(meta);
+}
+function tautanUnduhDrive(url) {
+  const m = String(url || "").match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=)([\w-]+)/);
+  return m ? "https://drive.google.com/uc?export=download&id=" + m[1] : url;
+}
+const berkasInfoGambar = nama => /\.(jpe?g|png|webp|gif|bmp)$/i.test(String(nama || ""));
+function berkasInfoHtml(p) {
+  const info = parseInfoTerbaru(p), b = info.berkas;
+  if (!b || !b.url) return "";
+  const ukuran = b.ukuran ? " · " + formatUkuranBerkas(b.ukuran) : "";
+  return (berkasInfoGambar(b.nama)
+      ? '<img class="info-berkas-gambar" loading="lazy" src="' + esc(urlFotoHero(b.url)) + '" alt="">' : "") +
+    '<div class="info-berkas"><span class="info-berkas-nama">' + esc(b.nama || "Berkas terlampir") + esc(ukuran) + "</span>" +
+    '<span class="info-berkas-aksi"><a class="btn btn-green btn-sm" href="' + esc(tautanUnduhDrive(b.url)) +
+    '" target="_blank" rel="noopener" download>Unduh Berkas</a>' +
+    '<a class="btn btn-outline btn-sm" href="' + esc(b.url) + '" target="_blank" rel="noopener">Lihat</a></span></div>';
+}
+function kartuInfoHtml(p, aksiHtml) {
+  const info = parseInfoTerbaru(p);
+  return '<article class="announce"><h3>' + esc(p.judul) +
+    ' <span class="badge beige">' + esc(info.kategori) + "</span>" +
+    (p.aktif === false || p.aktif === "false" ? ' <span class="badge grey">Nonaktif</span>' : "") +
+    '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(info.isi) + "</p>" +
+    berkasInfoHtml(p) + (aksiHtml || "") + "</article>";
+}
 function renderPengumumanPublik() {
   const rows = pengumumanTampil(state.publik && state.publik.pengumuman);
   $("#pengumumanList").innerHTML = rows.length
-    ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
-    : '<div class="empty announce-empty"><strong>Belum ada pengumuman</strong><p class="muted">Pengumuman resmi dari petugas tata persuratan akan tampil di sini.</p></div>';
+    ? rows.map(p => kartuInfoHtml(p)).join("")
+    : '<div class="empty announce-empty"><strong>Belum ada informasi terbaru</strong><p class="muted">Pengumuman, surat edaran, undangan, dan berkas resmi dari petugas tata persuratan akan tampil di sini untuk diunduh publik.</p></div>';
 }
 
 const NAMA_BULAN = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agustus","September","Oktober","November","Desember"];
@@ -2442,7 +2498,7 @@ function renderArsipTercatat() {
       [tot.suratMasuk, tot.suratKeluar, tot.distribusi, tot.sk]
         .map((v, i) => angkaAtauStrip(v == null ? null : Number(v)) + " " + ["surat masuk", "surat keluar", "distribusi", "arsip SK"][i]).join(" · ")
       : "") +
-    " · " + pengumumanTampil(state.publik.pengumuman).length.toLocaleString("id-ID") + " pengumuman aktif";
+    " · " + pengumumanTampil(state.publik.pengumuman).length.toLocaleString("id-ID") + " informasi terbaru";
 }
 function terapkanPublik(data, bulan, bulanDist, tahun) {
   bulanDist = bulanDist || bulan;
@@ -2709,7 +2765,7 @@ const VIEWS = [
   ["sk", "SK", "sk", "arsip_sk"],
   ["rekap-tahunan", "Rekap Tahunan", "ringkasan", null],
   ["agenda-kendaraan", "Agenda & Kendaraan", "agenda", null],
-  ["pengumuman", "Kabar", "pengumuman", "pengumuman"],
+  ["pengumuman", "Informasi Terbaru", "pengumuman", "pengumuman"],
   ["penerima", "Data Penerima", "penerima", "penerima"],
   ["foto-hero", "Foto Hero & Informasi", "galeri", null],
   ["pengaturan", "Pengaturan", "pengaturan", "pengaturan"]
@@ -2913,9 +2969,9 @@ function renderRingkasan(main, tahun, data, memperbarui) {
     '<button class="btn btn-green" data-go="distribusi">Buat Distribusi</button>' +
     '<button class="btn btn-outline" data-go="rekap-tahunan">Rekap Tahunan ' + tahun + "</button>" +
     '<button class="btn btn-outline" data-go="sk">Upload SK</button></div></section>' +
-    '<section class="card"><div class="section-head"><h2 class="section-title">Pengumuman Aktif</h2><div class="controls"><button class="btn btn-green btn-sm" data-go="pengumuman">Buat / Edit / Hapus Pengumuman</button></div></div><p class="muted small">Pengumuman aktif dapat dibuat, diedit, dan dihapus oleh semua admin.</p><div class="stack">' +
+    '<section class="card"><div class="section-head"><h2 class="section-title">Informasi Terbaru</h2><div class="controls"><button class="btn btn-green btn-sm" data-go="pengumuman">Tambah / Edit / Hapus Informasi</button></div></div><p class="muted small">Informasi terbaru dan berkas unduhannya dapat ditambah, diedit, dan dihapus oleh semua admin.</p><div class="stack">' +
     (data && pengumumanTampil(data.pengumuman).length
-      ? pengumumanTampil(data.pengumuman).map(p => '<article class="announce"><h3>' + esc(p.judul) + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p></article>").join("")
+      ? pengumumanTampil(data.pengumuman).map(p => kartuInfoHtml(p)).join("")
       : '<p class="muted">' + (data ? "Belum ada pengumuman." : "Memuat pengumuman di latar…") + "</p>") + "</div></section>";
   isiPemilihTahun();
   $$("[data-go]", main).forEach(b => b.addEventListener("click", () => renderDashView(b.dataset.go)));
@@ -3848,37 +3904,73 @@ async function viewPengumuman(main) {
   const col = "pengumuman", editable = canEdit(col);
   const rows = pengumumanTampil(await fetchList(col));
   const edit = rows.find(r => r.id === state.editId[col]) || {};
+  const infoEdit = parseInfoTerbaru(edit);
   main.innerHTML = readOnlyNotice(col) +
     (editable
-      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Buat") + ' Pengumuman</h2><p class="muted small">Semua admin (Super Admin, Admin Surat Masuk, Admin Surat Keluar, Admin Distribusi, dan Admin SK) dapat membuat, mengedit, dan menghapus pengumuman. Pengumuman berstatus Aktif tampil di landing page.</p>' +
+      ? '<section class="card"><h2 class="section-title">' + (edit.id ? "Edit" : "Tambah") + ' Informasi Terbaru</h2><p class="muted small">Semua admin (Super Admin, Admin Surat Masuk, Admin Surat Keluar, Admin Distribusi, dan Admin SK) dapat menambah, mengedit, dan menghapus informasi terbaru. Berstatus Aktif tampil di landing page dan berkasnya (PDF, Word, Excel, atau gambar) dapat diunduh publik. Setiap berkas terpilih terarsip di Google Drive folder pusat Tata surat 2027, subfolder Informasi Terbaru.</p>' +
         '<form id="pengForm"><div class="form-grid">' +
-        '<label class="grow">Judul<input name="judul" required value="' + esc(edit.judul || "") + '"></label>' +
+        '<label class="grow">Judul<input name="judul" required value="' + esc(edit.judul || "") + '" placeholder="Mis. Surat Edaran Libur / Undangan Rapat"></label>' +
+        '<label>Kategori<select name="kategoriInfo">' + options(KATEGORI_INFO, infoEdit.kategori) + "</select></label>" +
         '<label>Tanggal<input name="tanggal" type="date" required value="' + esc((edit.tanggal || hariIni()).slice(0, 10)) + '"></label>' +
         '<label>Status<select name="aktif"><option value="true"' + (edit.aktif !== false && edit.aktif !== "false" ? " selected" : "") + '>Aktif (tampil di situs)</option><option value="false"' + (edit.aktif === false || edit.aktif === "false" ? " selected" : "") + ">Nonaktif</option></select></label>" +
-        '<label class="grow">Isi<textarea name="isi" required>' + esc(edit.isi || "") + "</textarea></label>" +
-        '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Pengumuman</button>' +
+        '<label class="grow">Isi / Keterangan<textarea name="isi" required>' + esc(infoEdit.isi || "") + "</textarea></label>" +
+        '<label class="grow">' + (infoEdit.berkas ? "Ganti Berkas (kosongkan bila tetap)" : "Upload Berkas (PDF / Word / Excel / Gambar)") +
+        '<input name="berkasInfo" type="file" accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx,image/*"></label>' +
+        (infoEdit.berkas
+          ? '<label class="grow">Berkas sekarang: ' + esc(infoEdit.berkas.nama || "Berkas") +
+            ' <a href="' + esc(infoEdit.berkas.url) + '" target="_blank" rel="noopener">Lihat di Drive</a>' +
+            '<span class="checkline"><input type="checkbox" name="hapusBerkas" value="1"> Hapus berkas dari informasi ini</span></label>'
+          : "") +
+        '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Informasi</button>' +
         (edit.id ? '<button class="btn btn-outline" type="button" id="pengBatal">Batal edit</button>' : "") + "</div></form></section>"
       : "") +
-    '<section class="card"><h2 class="section-title">Semua Pengumuman</h2><div class="stack">' +
-    (rows.length ? rows.map(p => '<article class="announce"><h3>' + esc(p.judul) + " " +
-      (p.aktif === false || p.aktif === "false" ? '<span class="badge grey">Nonaktif</span>' : '<span class="badge">Aktif</span>') + '</h3><p class="muted small">' + tglIndo(p.tanggal) + "</p><p>" + esc(p.isi) + "</p>" +
-      (editable ? '<div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(p.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(p.id) + '">Hapus</button></div>' : "") + "</article>").join("")
-      : '<p class="muted">Belum ada pengumuman.</p>') + "</div></section>";
+    '<section class="card"><h2 class="section-title">Semua Informasi Terbaru</h2><div class="stack">' +
+    (rows.length ? rows.map(p => kartuInfoHtml(p, editable
+        ? '<div class="row-actions"><button class="btn btn-outline btn-sm" data-edit="' + esc(p.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(p.id) + '">Hapus</button></div>' : "")).join("")
+      : '<p class="muted">Belum ada informasi terbaru.</p>') + "</div></section>";
   $$("[data-edit]", main).forEach(b => b.addEventListener("click", () => { state.editId[col] = b.dataset.edit; renderDashView("pengumuman"); }));
-  $$("[data-del]", main).forEach(b => b.addEventListener("click", () =>
-    confirmDelete("pengumuman ini", async () => {
-      try { await api("delete", { collection: col, id: b.dataset.del }); toast("Pengumuman dihapus."); renderDashView("pengumuman"); }
+  $$("[data-del]", main).forEach(b => b.addEventListener("click", () => {
+    confirmDelete("informasi ini", async () => {
+      try { await api("delete", { collection: col, id: b.dataset.del }); toast("Informasi dihapus."); renderDashView("pengumuman"); }
       catch (e) { toast(e.message, true); }
-    })));
+    });
+  }));
   if (!editable) return;
   const batal = $("#pengBatal"); if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView("pengumuman"); });
   $("#pengForm").addEventListener("submit", async e => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const fd = new FormData(e.target), btn = e.target.querySelector('[type="submit"]');
+    btn.disabled = true; btn.textContent = "Menyimpan…";
     try {
-      await api("save", { collection: col, record: { id: edit.id || "", judul: fd.get("judul"), isi: fd.get("isi"), tanggal: fd.get("tanggal"), aktif: fd.get("aktif") === "true" } });
-      state.editId[col] = ""; toast("Pengumuman tersimpan."); renderDashView("pengumuman");
-    } catch (err) { toast(err.message, true); }
+      let berkas = fd.get("hapusBerkas") ? null : infoEdit.berkas;
+      const file = fd.get("berkasInfo");
+      if (file && file.size) {
+        if (!/\.(pdf|docx?|xlsx?|jpe?g|png|webp|gif|bmp)$/i.test(file.name || ""))
+          throw new Error("Berkas harus PDF, Word, Excel, atau gambar.");
+        btn.textContent = "Mengunggah berkas ke Drive…";
+        const up = await uploadFile(file, "informasi");
+        berkas = { url: up.url, nama: file.name, ukuran: up.ukuranBerkas || file.size };
+        btn.textContent = "Menyimpan…";
+      }
+      const kategori = fd.get("kategoriInfo") || "Pengumuman";
+      const record = { id: edit.id || "", judul: fd.get("judul"),
+        isi: isiDenganBerkasInfo(fd.get("isi"), berkas, kategori),
+        tanggal: fd.get("tanggal"), aktif: fd.get("aktif") === "true",
+        kategoriInfo: kategori,
+        berkasUrl: berkas ? berkas.url : "", namaBerkas: berkas ? berkas.nama : "",
+        ukuranBerkas: berkas ? berkas.ukuran : "" };
+      const saved = (await api("save", { collection: col, record: record })).record || record;
+      if (berkas) {
+        /* Baca balik: pastikan tautan berkas benar-benar tercatat agar
+           tombol Unduh tampil untuk publik, bukan hanya terunggah. */
+        const cek = pengumumanTampil(await fetchList(col)).find(r => r.id === (saved.id || edit.id));
+        const infoCek = cek ? parseInfoTerbaru(cek) : null;
+        if (!infoCek || !infoCek.berkas || infoCek.berkas.url !== berkas.url)
+          throw new Error("Berkas sudah terarsip di Drive, tetapi tautannya belum tercatat. Tekan Simpan Informasi lagi.");
+      }
+      state.editId[col] = ""; toast("Informasi terbaru tersimpan" + (berkas ? " dan berkasnya terarsip di Drive." : "."));
+      renderDashView("pengumuman");
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Informasi"; }
   });
 }
 /* Data penerima */
@@ -4793,7 +4885,7 @@ function chatJawabPengumuman() {
   if (!rows.length) return chatTeks("Belum ada pengumuman aktif saat ini.") + chatTombolKe("Buka Pengumuman", "pengumuman");
   return chatTeks("Pengumuman aktif (" + rows.length + "):") + chatDaftar(rows.slice(0, 3).map(p =>
     "<strong>" + esc(p.judul) + "</strong> — " + esc(tglSingkat(p.tanggal)) +
-    (p.isi ? "<br>" + esc(String(p.isi).slice(0, 180)) + (String(p.isi).length > 180 ? "…" : "") : ""))) +
+    (parseInfoTerbaru(p).isi ? "<br>" + esc(parseInfoTerbaru(p).isi.slice(0, 180)) + (parseInfoTerbaru(p).isi.length > 180 ? "…" : "") : ""))) +
     chatTombolKe("Buka Pengumuman", "pengumuman");
 }
 /* ---------- Pencarian ---------- */
