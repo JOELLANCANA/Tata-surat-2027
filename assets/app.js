@@ -826,7 +826,7 @@ function demoApi(action, payload) {
    pemanggil tidak menimpa cache. */
 const janjiPublik = new Map(), hasilPublik = new Map();
 const salinJson = v => v == null ? v : JSON.parse(JSON.stringify(v));
-async function api(action, payload) {
+async function api(action, payload, opsi) {
   if (DEMO) return demoApi(action, payload);
   if (action === "publicData") {
     const kunci = JSON.stringify(payload || {});
@@ -840,12 +840,16 @@ async function api(action, payload) {
     janjiPublik.set(kunci, janji);
     return salinJson(await janji);
   }
-  return apiMentah(action, payload);
+  return apiMentah(action, payload, opsi);
 }
-async function apiMentah(action, payload) {
+async function apiMentah(action, payload, opsi) {
   let res;
+  /* Upload berkas lewat Apps Script bisa jauh lebih lama dari panggilan
+     biasa, apalagi dari APK di jaringan seluler: batas waktunya 120 detik
+     agar tidak putus di tengah saat berkas sebenarnya sedang terkirim. */
+  const batasMs = (opsi && opsi.batasMs) || (action === "uploadFile" ? 120000 : 30000);
   const pengendali = window.AbortController ? new AbortController() : null;
-  const timerBatas = pengendali ? setTimeout(() => pengendali.abort(), 30000) : null;
+  const timerBatas = pengendali ? setTimeout(() => pengendali.abort(), batasMs) : null;
   try {
     res = await fetch(API_URL, {
       method: "POST",
@@ -855,7 +859,8 @@ async function apiMentah(action, payload) {
     });
   } catch (e) {
     if (e && e.name === "AbortError")
-      throw new Error("Server terlalu lama merespons (lebih dari 30 detik). Silakan coba lagi.");
+      throw new Error("Server terlalu lama merespons (lebih dari " +
+        Math.round(batasMs / 1000) + " detik). Silakan coba lagi.");
     throw new Error("Tidak dapat menghubungi server. Periksa koneksi dan API_URL di config.js.");
   } finally { if (timerBatas) clearTimeout(timerBatas); }
   let json;
@@ -872,23 +877,56 @@ async function apiMentah(action, payload) {
   }
   return json.data;
 }
+/* Tipe berkas: pemilih berkas Android (galeri/dokumen di APK maupun
+   browser) kadang memberi File tanpa type, jadi simpulkan dari ekstensi
+   agar gambar tidak terkirim sebagai octet-stream dan gagal tampil. */
+function tipeBerkas(file) {
+  if (file && file.type) return file.type;
+  const ext = String((file && file.name) || "").toLowerCase().match(/\.([a-z0-9]+)$/);
+  const peta = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+    webp: "image/webp", gif: "image/gif", bmp: "image/bmp",
+    heic: "image/heic", heif: "image/heif", pdf: "application/pdf" };
+  return (ext && peta[ext[1]]) || "application/octet-stream";
+}
+const berkasGambar = file => /^image\//.test(tipeBerkas(file));
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).split(",")[1] || "");
-    r.onerror = () => reject(new Error("Gagal membaca berkas."));
+    r.onerror = () => reject(new Error("Gagal membaca berkas dari perangkat. Coba pilih berkasnya lagi."));
+    r.onabort = () => reject(new Error("Pembacaan berkas dibatalkan. Coba pilih berkasnya lagi."));
     r.readAsDataURL(file);
   });
 }
 async function uploadFile(file, kategori, onProgress) {
-  const base64 = await fileToBase64(file);
-  const payload = { nama: file.name, mime: file.type || "application/octet-stream", base64: base64, kategori: kategori };
+  if (!file || !file.size) throw new Error("Berkas kosong atau belum dipilih.");
+  /* SEMUA gambar dikompres dulu (hero, informasi, foto distribusi,
+     lampiran gambar): foto kamera ponsel 5-10 MB yang dikirim mentah
+     sebagai base64 hampir selalu putus/timeout di Apps Script,
+     terutama dari APK di jaringan seluler. PDF dikirim apa adanya
+     dengan batas jelas sebelum mulai agar tidak menunggu sia-sia. */
+  let berkasKirim = file;
+  if (berkasGambar(file)) {
+    const batas = kategori === "foto_hero" ? { sisi: 1280, byte: 300 * 1024 }
+      : { sisi: 1600, byte: 600 * 1024 };
+    const kompres = await kompresGambar(file, batas.sisi, batas.byte);
+    if (kompres.gagalDekode && kategori === "foto_hero")
+      throw new Error("Format gambar ini tidak dapat dibaca perangkat (mis. HEIC). " +
+        "Simpan/ekspor dulu sebagai JPG atau PNG, lalu unggah lagi.");
+    berkasKirim = kompres.file;
+  }
+  if (berkasKirim.size > 10 * 1024 * 1024)
+    throw new Error("Berkas terlalu besar (" + formatUkuranSingkat(berkasKirim.size) +
+      ", maksimal sekitar 10 MB). Kecilkan/kompres berkasnya lalu coba lagi.");
+  const base64 = await fileToBase64(berkasKirim);
+  const payload = { nama: berkasKirim.name || file.name || "berkas",
+    mime: tipeBerkas(berkasKirim), base64: base64, kategori: kategori };
   if (DEMO) return api("uploadFile", payload);
   /* Apps Script kadang memutus koneksi di tengah redirect (terbukti di
      uji langsung: payload 500 KB terputus, percobaan berikutnya OK),
-     jadi upload dicoba ulang otomatis sampai 3 kali lewat fetch yang
-     sama dengan aksi lain. Kemajuan ditampilkan sebagai perkiraan
-     yang bergerak selama menunggu server, bukan berhenti di 0%. */
+     jadi upload dicoba ulang otomatis sampai 3 kali, termasuk bila
+     server terlalu lama merespons. Kemajuan ditampilkan sebagai
+     perkiraan yang bergerak selama menunggu server. */
   let terakhir = null;
   for (let percobaan = 1; percobaan <= 3; percobaan++) {
     let timer = null, persen = 0;
@@ -901,13 +939,14 @@ async function uploadFile(file, kategori, onProgress) {
         }, 700);
       }
       const hasil = await api("uploadFile", payload);
+      if (!hasil || !hasil.url) throw new Error("Server tidak mengembalikan tautan berkas. Coba lagi.");
       if (timer) clearInterval(timer);
       if (onProgress) onProgress(100);
       return hasil;
     } catch (e) {
       if (timer) clearInterval(timer);
       terakhir = e;
-      const jaringan = /Tidak dapat menghubungi|Respons server tidak valid|Failed to fetch|NetworkError/i.test(e.message || "");
+      const jaringan = /Tidak dapat menghubungi|Respons server tidak valid|terlalu lama merespons|Failed to fetch|NetworkError/i.test(e.message || "");
       if (!jaringan || percobaan === 3) throw e;
       if (onProgress) onProgress(5);
       await new Promise(r => setTimeout(r, percobaan * 1500));
@@ -915,15 +954,20 @@ async function uploadFile(file, kategori, onProgress) {
   }
   throw terakhir || new Error("Upload gagal.");
 }
-/* Kompres foto hero di browser sebelum kirim: sisi terpanjang maks.
-   1280px, JPEG diturunkan bertahap sampai sekitar <=300 KB agar
-   upload ke Apps Script cepat dan jarang putus di tengah. Foto kecil
-   tidak diperbesar dan yang sudah kecil dikirim apa adanya. */
-async function kompresFotoHero(file) {
-  const hasil = { file: file, nama: file.name, ukuranAwal: file.size, ukuranAkhir: file.size };
+/* Kompres gambar di perangkat sebelum kirim: sisi terpanjang dan
+   ukuran diturunkan bertahap sampai target agar upload ke Apps Script
+   cepat dan jarang putus. Foto kecil tidak diperbesar dan yang sudah
+   kecil dikirim apa adanya. Orientasi EXIF foto kamera diterapkan
+   (createImageBitmap imageOrientation) agar foto tidak miring. */
+async function kompresGambar(file, maksSisi, maksByte) {
+  const hasil = { file: file, nama: file.name, ukuranAwal: file.size,
+    ukuranAkhir: file.size, gagalDekode: false };
   try {
     let bmp = null;
-    if (window.createImageBitmap) { try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; } }
+    if (window.createImageBitmap) {
+      try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+      catch (e) { try { bmp = await createImageBitmap(file); } catch (e2) { bmp = null; } }
+    }
     let lebar, tinggi, sumber = bmp;
     if (bmp) { lebar = bmp.width; tinggi = bmp.height; }
     else {
@@ -936,25 +980,30 @@ async function kompresFotoHero(file) {
         lebar = sumber.naturalWidth; tinggi = sumber.naturalHeight;
       } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
     }
-    if (!lebar || !tinggi) return hasil;
-    const skala = Math.min(1, 1280 / Math.max(lebar, tinggi));
-    if (skala === 1 && file.size <= 300 * 1024) return hasil;
+    if (!lebar || !tinggi) { hasil.gagalDekode = true; return hasil; }
+    const skala = Math.min(1, maksSisi / Math.max(lebar, tinggi));
+    if (skala === 1 && file.size <= maksByte) return hasil;
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(lebar * skala); canvas.height = Math.round(tinggi * skala);
-    canvas.getContext("2d").drawImage(sumber, 0, 0, canvas.width, canvas.height);
+    canvas.width = Math.max(1, Math.round(lebar * skala));
+    canvas.height = Math.max(1, Math.round(tinggi * skala));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(sumber, 0, 0, canvas.width, canvas.height);
     if (bmp && bmp.close) bmp.close();
     let blob = null;
-    for (const kualitas of [0.78, 0.68, 0.58, 0.48]) {
+    for (const kualitas of [0.8, 0.7, 0.6, 0.5, 0.42]) {
       blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", kualitas));
-      if (blob && blob.size <= 300 * 1024) break;
+      if (blob && blob.size <= maksByte) break;
     }
     if (!blob || blob.size >= file.size) return hasil;
-    hasil.file = new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    hasil.file = new File([blob],
+      String(file.name || "foto").replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
     hasil.ukuranAkhir = blob.size;
     hasil.lebar = canvas.width; hasil.tinggi = canvas.height;
     return hasil;
-  } catch (e) { return hasil; }
+  } catch (e) { hasil.gagalDekode = true; return hasil; }
 }
+const kompresFotoHero = file => kompresGambar(file, 1280, 300 * 1024);
 const formatUkuranSingkat = n => n < 1024 * 1024
   ? Math.max(1, Math.round(n / 1024)) + " KB"
   : (n / (1024 * 1024)).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
@@ -3290,7 +3339,7 @@ async function viewSurat(main, col) {
     '<label>Status<select name="status">' + options(masuk ? STATUS_SURAT : STATUS_KELUAR, edit.status || (masuk ? "Diterima" : "Terkirim")) + "</select></label>" +
     '<label class="grow">Perihal<input name="perihal" required value="' + esc(edit.perihal || "") + '"></label>' +
     '<label>Lampiran (tautan)<input name="lampiranUrl" type="url" value="' + esc(edit.lampiranUrl || "") + '" placeholder="https://…"></label>' +
-    '<label>atau Unggah Lampiran<input name="lampiranFile" type="file" accept=".pdf,image/*"></label>' +
+    '<label>atau Unggah Lampiran<input name="lampiranFile" type="file" accept="application/pdf,.pdf,image/*"></label>' +
     "</div>" +
     '<datalist id="unitList">' + FAKULTAS.concat(UNIT).map(u => '<option value="' + esc(u) + '">').join("") + "</datalist>" +
     '<div class="form-actions"><button class="btn btn-primary" type="submit">' + (edit.id ? "Simpan Perubahan" : "Simpan " + judul) + "</button>" +
@@ -3427,7 +3476,7 @@ async function viewSurat(main, col) {
     try {
       let lampiranUrl = String(fd.get("lampiranUrl") || "").trim();
       const file = fd.get("lampiranFile");
-      if (file && file.size) lampiranUrl = (await uploadFile(file, "lampiran")).url;
+      if (file && file.size) { btn.textContent = "Mengunggah lampiran…"; lampiranUrl = (await uploadFile(file, "lampiran")).url; btn.textContent = "Menyimpan…"; }
       const record = masuk
         ? { id: edit.id || "", nomorSurat: fd.get("nomorSurat"), tanggalSurat: fd.get("tanggalSurat"), tanggalTerima: fd.get("tanggalTerima"),
             pengirim: fd.get("pengirimPilihan") === "__manual" ? fd.get("pengirimManual") : fd.get("pengirimPilihan"),
@@ -3465,7 +3514,7 @@ async function viewDistribusi(main) {
         '<label>Tanggal Surat<input name="tanggalSurat" id="dTanggal" type="date" required value="' + hariIni() + '"></label>' +
         '<label class="grow">Perihal / Judul Surat<input name="perihal" id="dPerihal" required></label>' +
         '<label>Petugas Pengirim<input name="petugasPengirim" value="Irfani"></label>' +
-        '<label>Foto Surat (kamera / berkas)<input name="foto" type="file" accept="image/*" capture="environment"></label>' +
+        '<label>Foto Surat (kamera / galeri / berkas)<input name="foto" type="file" accept="image/*"></label>' +
         '<label class="grow">Catatan<input name="catatan" placeholder="Opsional"></label>' +
         '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Tahap 1, Lanjut ke Penerima</button></div></form>'
       : '<p class="muted">Bagian ini hanya untuk Admin Distribusi Surat.</p>') +
@@ -3493,7 +3542,7 @@ async function viewDistribusi(main) {
     try {
       let fotoUrl = "";
       const foto = fd.get("foto");
-      if (foto && foto.size) fotoUrl = (await uploadFile(foto, "foto_distribusi")).url;
+      if (foto && foto.size) { btn.textContent = "Mengunggah foto…"; fotoUrl = (await uploadFile(foto, "foto_distribusi")).url; btn.textContent = "Menyimpan…"; }
       const record = { id: "", nomorSurat: fd.get("nomorSurat"), tanggalSurat: fd.get("tanggalSurat"), perihal: fd.get("perihal"),
         suratKeluarId: fd.get("suratKeluarId") || "", fotoUrl: fotoUrl, petugasPengirim: fd.get("petugasPengirim") || "Irfani", catatan: fd.get("catatan") || "" };
       state.suratDistribusiAktif = (await api("save", { collection: "surat_distribusi", record: record })).record || record;
@@ -3726,7 +3775,7 @@ async function viewSk(main) {
       let pdfUrl = String(fd.get("pdfUrl") || "").trim();
       let ukuranBerkas = edit.ukuranBerkas || "";
       const file = fd.get("pdfFile");
-      if (file && file.size) { const up = await uploadFile(file, "sk"); pdfUrl = up.url; ukuranBerkas = up.ukuranBerkas || file.size; }
+      if (file && file.size) { btn.textContent = "Mengunggah PDF SK…"; const up = await uploadFile(file, "sk"); btn.textContent = "Menyimpan…"; pdfUrl = up.url; ukuranBerkas = up.ukuranBerkas || file.size; }
       await api("save", { collection: col, record: { id: edit.id || "", nomorSk: fd.get("nomorSk"), tanggalSk: fd.get("tanggalSk"), judul: fd.get("judul"), kategori: fd.get("kategori"), penandatangan: fd.get("penandatangan"), pdfUrl: pdfUrl, ukuranBerkas: ukuranBerkas } });
       state.editId[col] = ""; toast("Arsip SK tersimpan."); renderDashView("sk");
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan SK"; }
@@ -3989,7 +4038,7 @@ async function viewFotoHero(main) {
         status.textContent = teks;
         if (bar && persen != null) bar.style.width = persen + "%";
       };
-      if (!/^image\//.test(file.type)) throw new Error("bukan berkas gambar");
+      if (!berkasGambar(file)) throw new Error("bukan berkas gambar");
       if (file.size > 25 * 1024 * 1024) throw new Error("lebih dari 25 MB");
       setStatus("Mengompres " + formatUkuranSingkat(file.size) + "…", 5);
       const kompres = await kompresFotoHero(file);
@@ -4108,7 +4157,7 @@ async function viewFotoHero(main) {
       const bar = wadah.querySelector(".upload-bar span");
       const setStatus = (teks, persen) => { status.textContent = teks; if (bar && persen != null) bar.style.width = persen + "%"; };
       try {
-        if (!/^image\//.test(file.type)) throw new Error("bukan berkas gambar");
+        if (!berkasGambar(file)) throw new Error("bukan berkas gambar");
         if (file.size > 25 * 1024 * 1024) throw new Error("lebih dari 25 MB");
         setStatus("Mengompres " + formatUkuranSingkat(file.size) + "…", 5);
         const kompres = await kompresFotoHero(file);
@@ -4939,3 +4988,24 @@ function pasangChatBox() {
   });
 }
 pasangChatBox();
+
+/* Umpan balik berkas terpilih untuk SEMUA input file (hero, informasi,
+   foto distribusi, lampiran, SK): admin langsung melihat nama dan
+   ukuran berkas yang masuk dari pemilih APK/browser, sehingga jelas
+   apakah pilihan kamera/galeri/dokumen benar-benar terbaca. */
+document.addEventListener("change", e => {
+  const inp = e.target;
+  if (!inp || inp.tagName !== "INPUT" || inp.type !== "file") return;
+  const label = inp.closest("label") || inp.parentElement;
+  if (!label) return;
+  let info = label.querySelector(".berkas-terpilih");
+  if (!info) {
+    info = document.createElement("span");
+    info.className = "berkas-terpilih muted small";
+    label.appendChild(info);
+  }
+  const files = Array.from(inp.files || []);
+  info.textContent = files.length
+    ? "Terpilih: " + files.map(f => f.name + " (" + formatUkuranSingkat(f.size) + ")").join(", ")
+    : "";
+});
