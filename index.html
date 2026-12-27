@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227w">
+<link rel="stylesheet" href="assets/style.css?v=20261227x">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -83,14 +83,6 @@
         </script>
       </section>
 
-      <section class="card section band band-white ringkasan-awal" aria-label="Tahun arsip dan statistik persuratan">
-        <div class="hero-cta ringkasan-cta"><a class="btn btn-primary" href="#rekap-tahunan">Rekap Tahunan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
-        <p class="muted small statistik-tahun-info" id="statistikTahunInfo"></p>
-        <div class="stats" id="heroStats" aria-live="polite"></div>
-        <p class="muted small" id="bulanIniInfo"></p>
-        <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
-      </section>
-
       <section class="band band-white" aria-labelledby="aksesCepatJudul">
         <h2 id="aksesCepatJudul" class="section-title">Akses Cepat</h2>
         <div class="quick-grid" id="quickGrid"></div>
@@ -108,6 +100,8 @@
         </div>
         <p class="muted small seksi-intro">Ringkasan total arsip tahun terpilih. Ganti tahun untuk membuka arsip sebelumnya.</p>
         <div id="rekapTahunanIsi" aria-live="polite"><p class="muted">Memuat rekap…</p></div>
+        <p class="muted small" id="bulanIniInfo"></p>
+        <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
       </section>
 
       <section id="statistik-kategori" class="card section band band-white">
@@ -325,6 +319,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227w"></script>
+<script src="assets/app.js?v=20261227x"></script>
 </body>
 </html>

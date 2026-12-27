@@ -2175,7 +2175,7 @@ function skeletonPublik() {
   const skel = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="muted small">Memuat data terbaru…</p>';
   ["riwayatList", "distribusiPublikList", "skList"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = skel; });
   $("#pengumumanList").innerHTML = skel;
-  $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
+  const heroSkel = $("#heroStats"); if (heroSkel) heroSkel.innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
   const rk = $("#rekapTahunanIsi"); if (rk) rk.innerHTML = skel;
   const bd = $("#perbandinganTahunIsi"); if (bd) bd.innerHTML = skel;
 }

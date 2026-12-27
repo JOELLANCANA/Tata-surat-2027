@@ -711,3 +711,9 @@ perbedaan yang perlu diketahui:
   pembaruan distribusi terakhir, banner real-time tetap berjalan.
   Baris footer alamat resmi/keterangan login dihapus (canonical
   meta tetap). Aset `?v=20261227w`.
+- Blok ringkasan atas dihapus (27 Des 2026): tombol Rekap
+  Tahunan/Galeri dan kartu statistik tahun berjalan di bawah Hero
+  dihilangkan karena sudah ada di bagian bawah (kartu total di
+  Rekap Tahunan); baris bulan ini dan sinkronisasi terakhir
+  dipindah ke bawah kartu Rekap Tahunan agar tidak hilang.
+  Aset `?v=20261227x`.
