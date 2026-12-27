@@ -655,3 +655,17 @@ perbedaan yang perlu diketahui:
   Pengumuman, Agenda, Informasi, Login Admin) dihilangkan; footer
   hanya memuat institusi, alamat resmi, dan keterangan login admin
   internal. Menu atas dan Akses Cepat tidak berubah.
+
+## Navigasi UI/UX responsif semua perangkat (27 Des 2026)
+
+- Ponsel Android/iOS (≤767px): header ringkas (logo, nama, Login Admin,
+  hamburger), menu atas menjadi panel meluncur, dan navigasi bawah ala
+  aplikasi 5 item (Beranda, Galeri, Riwayat, Agenda, Menu) dengan penanda
+  aktif mengikuti seksi; safe-area notch/home-indicator dihormati, tombol
+  chat melayang di atas nav bawah, input 16px agar iOS tidak zoom otomatis.
+- Tablet (768–1099px): navigasi atas gulir horizontal satu baris.
+- Desktop (≥1100px): navigasi atas penuh.
+- Dashboard: nav bawah 5 item + sheet Lainnya 2 kolom (ponsel ≤820px),
+  rel ikon 92px (tablet 821–1024px), sidebar penuh (≥1025px), tombol
+  kembali "← Lihat Situs" di header.
+- Aset `?v=20261227r`.

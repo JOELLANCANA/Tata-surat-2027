@@ -3699,13 +3699,48 @@ function init() {
   });
   /* Rekap Tahunan landing publik hanya untuk dilihat: tanpa Cetak/Unduh.
      Cetak Rekap & Unduh CSV hanya di dashboard admin (renderRekapDashboard). */
-  const ham = $("#btnHamburger"), topNav = $("#topNav");
+  /* Navigasi responsif: menu panel ponsel (hamburger + tombol Menu
+     nav bawah), tutup saat tautan diketuk / Esc / ketuk di luar,
+     dan penanda aktif nav bawah mengikuti seksi yang terlihat. */
+  const ham = $("#btnHamburger"), topNav = $("#topNav"), btnMenuBawah = $("#btnMenuBawah");
+  const aturMenuAtas = (buka) => {
+    if (!topNav) return;
+    topNav.classList.toggle("open", !!buka);
+    [ham, btnMenuBawah].forEach(b => { if (b) b.setAttribute("aria-expanded", buka ? "true" : "false"); });
+    if (btnMenuBawah) btnMenuBawah.classList.toggle("active", !!buka);
+  };
   if (ham && topNav) {
-    ham.addEventListener("click", () => {
-      const open = topNav.classList.toggle("open");
-      ham.setAttribute("aria-expanded", open ? "true" : "false");
+    ham.addEventListener("click", () => aturMenuAtas(!topNav.classList.contains("open")));
+    if (btnMenuBawah) btnMenuBawah.addEventListener("click", () => {
+      const buka = !topNav.classList.contains("open");
+      aturMenuAtas(buka);
+      if (buka) window.scrollTo({ top: 0, behavior: "smooth" });
     });
-    $$("#topNav a").forEach(a => a.addEventListener("click", () => topNav.classList.remove("open")));
+    $$("#topNav a").forEach(a => a.addEventListener("click", () => aturMenuAtas(false)));
+    document.addEventListener("click", e => {
+      if (!topNav.classList.contains("open")) return;
+      if (topNav.contains(e.target) || (ham && ham.contains(e.target)) ||
+          (btnMenuBawah && btnMenuBawah.contains(e.target))) return;
+      aturMenuAtas(false);
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && topNav.classList.contains("open")) aturMenuAtas(false);
+    });
+  }
+  const navBawah = $$("#landingBottomNav [data-bottom-nav]");
+  if (navBawah.length && window.IntersectionObserver) {
+    const tandaiAktif = (id) => navBawah.forEach(a => {
+      const aktif = a.dataset.bottomNav === id;
+      a.classList.toggle("active", aktif);
+      if (aktif) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    navBawah.forEach(a => a.addEventListener("click", () => tandaiAktif(a.dataset.bottomNav)));
+    const petaSeksi = { heroSection: "top", galeri: "galeri", riwayat: "riwayat",
+      "distribusi-publik": "riwayat", agenda: "agenda" };
+    const pengamatNav = new IntersectionObserver(entri => {
+      entri.forEach(e => { if (e.isIntersecting && petaSeksi[e.target.id]) tandaiAktif(petaSeksi[e.target.id]); });
+    }, { rootMargin: "-30% 0px -55% 0px" });
+    Object.keys(petaSeksi).forEach(id => { const el = document.getElementById(id); if (el) pengamatNav.observe(el); });
   }
   $("#btnLoginTop").addEventListener("click", showLogin);
   $$("[data-login-info]").forEach(b => b.addEventListener("click", showLogin));
