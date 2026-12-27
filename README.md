@@ -689,3 +689,9 @@ perbedaan yang perlu diketahui:
   pencarian + tombol Filter bottom sheet, footer hijau tua kontras
   krem/putih, chat ikon bulat kecil di atas nav bawah, label
   terkecil 12px. Aset `?v=20261227t`.
+- Informasi Layanan dihapus (27 Des 2026): seksi Informasi Layanan
+  dihilangkan dari landing; blok Perbandingan Antar Tahun dipindah
+  dari Rekap Tahunan ke bekas posisinya (setelah Agenda Terdekat),
+  menu Informasi menjadi Perbandingan Tahun, angka mengikuti
+  pemilih tahun global, foto informasi unggahan admin tetap tampil
+  di seksi itu bila ada. Aset `?v=20261227v`.

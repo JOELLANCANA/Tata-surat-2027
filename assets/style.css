@@ -1505,3 +1505,6 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 @media(max-width:767px){
   .workspace-toolbar.toolbar-bawah{padding:14px 16px calc(14px + var(--safe-b))}
 }
+
+/* Perbandingan Antar Tahun di bekas posisi Informasi Layanan */
+#perbandingan-tahun .info-photo{margin-top:1rem}

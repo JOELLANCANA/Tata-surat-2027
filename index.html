@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227u">
+<link rel="stylesheet" href="assets/style.css?v=20261227v">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -44,7 +44,7 @@
         <span class="nav-grup-label">Agenda &amp; Info</span>
         <a href="#pengumuman" data-target-view="beranda">Pengumuman</a>
         <a href="#agenda" data-target-view="agenda">Kalender Agenda</a>
-        <a href="#informasi" data-target-view="beranda">Informasi</a>
+        <a href="#perbandingan-tahun" data-target-view="beranda">Perbandingan Tahun</a>
       </nav>
     </aside>
     <header class="site-header">
@@ -117,17 +117,14 @@
           <div class="agenda-col"><h3>Kegiatan Tiga Hari ke Depan <span class="badge" id="badgeTigaHari"></span></h3><div id="kegiatanTigaHari" class="agenda-list"></div></div>
           <div class="agenda-col"><h3>Pinjam Kendaraan Terdekat <span class="badge" id="badgeKendaraan"></span></h3><div id="pinjamKendaraan" class="agenda-list"></div></div>
         </div>      </section>
-      <section id="informasi" class="section-plain band band-cream">
-        <div class="info-grid info-tanpa-foto" id="infoGrid">
-          <div><h2 class="section-title">Informasi Layanan</h2>
-          <p class="muted">Bagian tata persuratan melayani pencatatan surat masuk, penerbitan nomor surat keluar, distribusi, serta penelusuran arsip. Setiap surat yang tercatat dapat ditelusuri melalui nomor agenda dan galeri arsip per bulan.</p>
-          <p class="muted" id="arsipTercatat"></p>
-          <div class="hero-cta"><button class="btn btn-primary" type="button" data-login-info>Masuk sebagai Admin →</button><a class="btn btn-outline" href="#agenda">Lihat Kalender Agenda</a></div></div>
+      <section id="perbandingan-tahun" class="card section band band-cream">
+        <h2 class="section-title">Perbandingan Antar Tahun</h2>
+        <p class="muted small seksi-intro">Perbandingan total arsip antar tahun; tahun terpilih pada pemilih tahun di bagian bawah halaman ditandai aktif.</p>
+        <div id="perbandinganTahunIsi" aria-live="polite"><p class="muted">Memuat perbandingan…</p></div>
           <figure class="hero-photo info-photo" id="infoFoto" hidden><img id="infoFotoImg" loading="lazy" decoding="async" alt=""><figcaption id="infoFotoCaption" hidden></figcaption></figure>
           <script>/* Foto informasi unggahan admin dari cache; tanpa unggahan seksi tetap rapi tanpa foto bawaan. */
-          (function(){try{var c=JSON.parse(localStorage.getItem("tatasurat_foto_landing_v1")||"null");var f=c&&c.info;if(!f||!/^(https:\/\/|data:image\/)/.test(f.url||""))return;var fig=document.getElementById("infoFoto"),img=document.getElementById("infoFotoImg"),cap=document.getElementById("infoFotoCaption");var m=String(f.url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);img.src=m?"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1024":f.url;img.alt=f.keterangan||"";if(f.keterangan){cap.textContent=f.keterangan;cap.hidden=false}fig.hidden=false;document.getElementById("infoGrid").classList.remove("info-tanpa-foto")}catch(e){}})();
+          (function(){try{var c=JSON.parse(localStorage.getItem("tatasurat_foto_landing_v1")||"null");var f=c&&c.info;if(!f||!/^(https:\/\/|data:image\/)/.test(f.url||""))return;var fig=document.getElementById("infoFoto"),img=document.getElementById("infoFotoImg"),cap=document.getElementById("infoFotoCaption");var m=String(f.url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);img.src=m?"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1024":f.url;img.alt=f.keterangan||"";if(f.keterangan){cap.textContent=f.keterangan;cap.hidden=false}fig.hidden=false;void 0}catch(e){}})();
           </script>
-        </div>
       </section>
       </div>
       <div class="view" data-view="riwayat" hidden>
@@ -306,6 +303,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227u"></script>
+<script src="assets/app.js?v=20261227v"></script>
 </body>
 </html>

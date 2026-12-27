@@ -806,17 +806,14 @@ function renderInfoFoto(foto) {
   const f = parseFotoInformasi(foto);
   const sig = JSON.stringify(f || null);
   simpanCacheFotoLanding("info", f || null);
-  const grid = $("#infoGrid");
   if (!f) {
     state.infoFotoSig = sig;
     fig.hidden = true;
     img.removeAttribute("src");
     if (cap) { cap.textContent = ""; cap.hidden = true; }
-    if (grid) grid.classList.add("info-tanpa-foto");
     return;
   }
   fig.hidden = false;
-  if (grid) grid.classList.remove("info-tanpa-foto");
   if (sig === state.infoFotoSig) return; // polling: jangan muat ulang
   state.infoFotoSig = sig;
   const src = urlFotoHero(f.url);
@@ -1396,10 +1393,33 @@ function hitungRekapTahun(th) {
     gagal: !!state.ringkasanGagalTahun[String(th)] };
 }
 const angkaAtauStrip = v => v == null ? "—" : Number(v).toLocaleString("id-ID");
-function htmlRekapTahun(th) {
-  /* Ringkasan tahunan ringkas saja: kartu total tahun terpilih +
-     perbandingan antar tahun. Rincian per bulan tidak ditampilkan di
-     halaman (permintaan pengguna); cetakan/CSV tetap memuatnya. */
+function htmlPerbandinganTahun(th, denganJudul) {
+  /* Perbandingan antar tahun (arsip tahun lalu vs tahun berjalan).
+     Di landing tampil di seksi tersendiri di bekas posisi Informasi
+     Layanan; di dashboard tetap di dalam Rekap Tahunan. */
+  const rk = hitungRekapTahun(th);
+  const tahunLain = daftarTahunPilihan().filter(x => x !== Number(th));
+  const semuaTahun = [Number(th)].concat(tahunLain).sort((a, b) => b - a);
+  if (semuaTahun.length <= 1)
+    return '<p class="muted small">Baru ada arsip tahun ' + th + '; perbandingan muncul bila arsip tahun lain tersedia.</p>';
+  return (denganJudul ? '<h3 class="rekap-subjudul">Perbandingan Antar Tahun</h3>' : "") +
+    '<div class="table-wrap rekap-wrap"><table class="rekap-table rekap-banding"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
+    semuaTahun.map(x => {
+      const r = x === Number(th) ? rk : hitungRekapTahun(x), tt = r.total;
+      return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + '><td class="sel-bulan" data-label="Tahun"><strong>' + x + "</strong> " +
+        '<span class="badge beige">' + esc(statusTahun(x)) + '</span></td><td data-label="Masuk">' + angkaAtauStrip(tt.masuk) +
+        '</td><td data-label="Keluar">' + angkaAtauStrip(tt.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(tt.distribusi) + '</td><td data-label="SK">' +
+        angkaAtauStrip(tt.sk) + '</td><td data-label="Total"><strong>' + angkaAtauStrip(tt.total) + '</strong></td><td class="sel-aksi" data-label="">' +
+        (x === Number(th) ? "" : '<button type="button" class="btn btn-outline btn-sm" data-rekap-tahun="' + x + '">Lihat</button>') +
+        "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+}
+function htmlRekapTahun(th, denganPerbandingan) {
+  /* Ringkasan tahunan ringkas saja: kartu total tahun terpilih.
+     Perbandingan antar tahun hanya ikut di dashboard; di landing
+     publik tampil di seksi Perbandingan Antar Tahun tersendiri.
+     Rincian per bulan tidak ditampilkan di halaman (permintaan
+     pengguna); cetakan/CSV tetap memuatnya. */
   const rk = hitungRekapTahun(th), t = rk.total;
   const kartu = [["Surat Masuk", t.masuk], ["Surat Keluar", t.keluar],
     ["Distribusi", t.distribusi], ["Arsip SK", t.sk]]
@@ -1410,36 +1430,24 @@ function htmlRekapTahun(th) {
     (rk.lengkap ? "" : rk.gagal
       ? '<p class="muted small">Sebagian jumlah belum dapat dimuat dari server; akan dicoba lagi otomatis pada pembaruan berikutnya.</p>'
       : '<p class="muted small">Jumlah tahun masih dilengkapi dari server; angka bertanda “—” akan terisi otomatis.</p>');
-  /* Perbandingan antar tahun (arsip tahun lalu vs tahun berjalan). */
-  const tahunLain = daftarTahunPilihan().filter(x => x !== Number(th));
-  const semuaTahun = [Number(th)].concat(tahunLain).sort((a, b) => b - a);
-  if (semuaTahun.length > 1) {
-    html += '<h3 class="rekap-subjudul">Perbandingan Antar Tahun</h3>' +
-      '<div class="table-wrap rekap-wrap"><table class="rekap-table rekap-banding"><thead><tr><th>Tahun</th><th>Masuk</th><th>Keluar</th><th>Distribusi</th><th>SK</th><th>Total</th><th></th></tr></thead><tbody>' +
-      semuaTahun.map(x => {
-        const r = x === Number(th) ? rk : hitungRekapTahun(x), tt = r.total;
-        return "<tr" + (x === Number(th) ? ' class="rekap-aktif"' : "") + '><td class="sel-bulan" data-label="Tahun"><strong>' + x + "</strong> " +
-          '<span class="badge beige">' + esc(statusTahun(x)) + '</span></td><td data-label="Masuk">' + angkaAtauStrip(tt.masuk) +
-          '</td><td data-label="Keluar">' + angkaAtauStrip(tt.keluar) + '</td><td data-label="Distribusi">' + angkaAtauStrip(tt.distribusi) + '</td><td data-label="SK">' +
-          angkaAtauStrip(tt.sk) + '</td><td data-label="Total"><strong>' + angkaAtauStrip(tt.total) + '</strong></td><td class="sel-aksi" data-label="">' +
-          (x === Number(th) ? "" : '<button type="button" class="btn btn-outline btn-sm" data-rekap-tahun="' + x + '">Lihat</button>') +
-          "</td></tr>";
-      }).join("") + "</tbody></table></div>";
-  }
+  if (denganPerbandingan) html += htmlPerbandinganTahun(th, true);
   return html;
 }
 function pasangTombolRekap(root) {
   $$("[data-rekap-tahun]", root || document).forEach(b => b.addEventListener("click", () => {
     const th = Number(b.dataset.rekapTahun);
     if (!$("#dashboard").hidden) { gantiTahun(th, { tanpaMuat: true }); renderDashView("rekap-tahunan"); }
-    else { gantiTahun(th); tampilkanTampilan("beranda", "rekap-tahunan"); }
+    else { gantiTahun(th); tampilkanTampilan("beranda", "perbandingan-tahun"); }
   }));
 }
 function renderRekapPublik() {
   const el = $("#rekapTahunanIsi");
-  if (!el) return;
-  el.innerHTML = htmlRekapTahun(state.tahunTerpilih);
-  pasangTombolRekap(el);
+  if (el) el.innerHTML = htmlRekapTahun(state.tahunTerpilih);
+  const banding = $("#perbandinganTahunIsi");
+  if (banding) {
+    banding.innerHTML = htmlPerbandinganTahun(state.tahunTerpilih);
+    pasangTombolRekap(banding);
+  }
 }
 function renderStatistikTahun() {
   const info = $("#statistikTahunInfo"), hero = $("#heroStats");
@@ -1840,6 +1848,7 @@ function skeletonPublik() {
   $("#pengumumanList").innerHTML = skel;
   $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
   const rk = $("#rekapTahunanIsi"); if (rk) rk.innerHTML = skel;
+  const bd = $("#perbandinganTahunIsi"); if (bd) bd.innerHTML = skel;
 }
 /* Baris "Arsip tercatat tahun …" memakai sumber yang sama dengan kartu
    statistik/rekap (hitungRekapTahun) dan diperbarui lagi setelah jumlah
@@ -2376,7 +2385,7 @@ function renderRekapDashboard(main, tahun) {
     '<button class="btn btn-outline btn-sm" type="button" id="dashCetakRekap">Cetak Rekap</button>' +
     '<button class="btn btn-primary btn-sm" type="button" id="dashUnduhRekap">Unduh CSV</button></div></div>' +
     '<p class="muted small">Ringkasan arsip satu tahun penuh beserta rincian 12 bulannya. Arsip tahun sebelumnya tetap dapat dibuka, dicetak, dan diunduh; data tidak dihapus atau dipindah.</p>' +
-    '<div id="dashRekapIsi">' + htmlRekapTahun(tahun) + "</div></section>";
+    '<div id="dashRekapIsi">' + htmlRekapTahun(tahun, true) + "</div></section>";
   isiPemilihTahun();
   pasangTombolRekap(main);
   $("#dashCetakRekap").addEventListener("click", () => cetakRekapTahun(state.tahunTerpilih));
@@ -3383,7 +3392,7 @@ async function viewFotoHero(main) {
       "</section>" +
       '<section class="card"><h2 class="section-title">Foto Informasi Landing Page</h2>' +
       '<p class="muted">Khusus <strong>Super Admin</strong>. Ini foto besar di bawah hero, di atas footer ' +
-      "(seksi Informasi Layanan) — berbeda dari Foto Hero di atas. Satu foto utama; unggah foto baru untuk menggantinya, " +
+      "(seksi Perbandingan Antar Tahun) — berbeda dari Foto Hero di atas. Satu foto utama; unggah foto baru untuk menggantinya, " +
       "keterangannya dapat diubah, dan Hapus menghilangkan foto dari halaman depan (tanpa foto bawaan). Foto besar otomatis dikompres agar cepat.</p>" +
       (fotoInfo
         ? '<figure class="foto-hero-item"><img loading="lazy" src="' +
@@ -3664,7 +3673,7 @@ function logout(showMsg) {
 /* ---------- App Workspace: beranda + modul/tab terpisah ---------- */
 const PETA_TARGET_VIEW = { top: "beranda", heroSection: "beranda", galeri: "beranda",
   "rekap-tahunan": "beranda", pengumuman: "beranda", "agenda-terdekat": "beranda",
-  informasi: "beranda", riwayat: "riwayat", "distribusi-publik": "distribusi",
+  "perbandingan-tahun": "beranda", informasi: "beranda", riwayat: "riwayat", "distribusi-publik": "distribusi",
   "arsip-sk": "arsip-sk", agenda: "agenda" };
 const JUDUL_VIEW = { beranda: "Beranda", riwayat: "Riwayat Surat",
   distribusi: "Distribusi Surat", "arsip-sk": "Arsip SK", agenda: "Kalender Agenda" };
@@ -3833,7 +3842,7 @@ function init() {
     const petaAtas = { heroSection: "#top", galeri: "#galeri", riwayat: "#riwayat",
       "distribusi-publik": "#distribusi-publik", agenda: "#agenda",
       "rekap-tahunan": "#rekap-tahunan", "arsip-sk": "#arsip-sk",
-      pengumuman: "#pengumuman", informasi: "#informasi" };
+      pengumuman: "#pengumuman", "perbandingan-tahun": "#perbandingan-tahun" };
     const pengamatNav = new IntersectionObserver(entri => {
       entri.forEach(e => {
         if (!e.isIntersecting) return;
@@ -3841,7 +3850,7 @@ function init() {
         if (petaAtas[e.target.id]) tandaiAtas(petaAtas[e.target.id]);
       });
     }, { rootMargin: "-30% 0px -55% 0px" });
-    ["rekap-tahunan", "arsip-sk", "pengumuman", "informasi"].forEach(id => {
+    ["rekap-tahunan", "arsip-sk", "pengumuman", "perbandingan-tahun"].forEach(id => {
       const el = document.getElementById(id); if (el) pengamatNav.observe(el);
     });
     Object.keys(petaSeksi).forEach(id => { const el = document.getElementById(id); if (el) pengamatNav.observe(el); });
