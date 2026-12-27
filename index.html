@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227t">
+<link rel="stylesheet" href="assets/style.css?v=20261227u">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -63,13 +63,6 @@
       </form>
       <button class="btn btn-primary btn-sm btn-login-top" id="btnLoginTop" type="button" aria-label="Login Admin"><span class="login-ikon" aria-hidden="true">🔐</span><span class="login-teks">Login Admin</span></button>
     </header>
-    <div class="workspace-toolbar" aria-label="Pengaturan tampilan arsip">
-      <label class="tahun-pilih">Tahun arsip
-        <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
-      </label>
-      <span class="badge beige" data-tahun-status></span>
-      <span class="muted small toolbar-catatan">Satu pemilih tahun untuk ringkasan, galeri, riwayat, distribusi, SK, dan rekap.</span>
-    </div>
     <div id="notifDistribusi" class="notif-distribusi" aria-live="polite" aria-atomic="true"></div>
 
     <main class="container workspace-main">
@@ -228,6 +221,13 @@
 
       </div>
     </main>
+    <div class="workspace-toolbar toolbar-bawah" aria-label="Pengaturan tampilan arsip">
+      <label class="tahun-pilih">Tahun arsip
+        <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
+      </label>
+      <span class="badge beige" data-tahun-status></span>
+      <span class="muted small toolbar-catatan">Satu pemilih tahun untuk ringkasan, galeri, riwayat, distribusi, SK, dan rekap.</span>
+    </div>
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="brand"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="" class="footer-logo"><span class="brand-text"><strong>UIN Ar-Raniry Banda Aceh</strong><small>Sub Bagian Umum dan Rumah Tangga</small></span></div>
@@ -306,6 +306,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227t"></script>
+<script src="assets/app.js?v=20261227u"></script>
 </body>
 </html>

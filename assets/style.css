@@ -1498,3 +1498,10 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   .notif-distribusi{top:calc(84px + var(--safe-t))}
   #landing .view>.band{padding-inline:18px}
 }
+
+/* Bilah pemilih tahun global di paling bawah, di atas footer */
+.workspace-toolbar.toolbar-bawah{border-bottom:0;border-top:3px solid var(--gold,#c9a227);
+  padding-block:16px;margin-top:8px}
+@media(max-width:767px){
+  .workspace-toolbar.toolbar-bawah{padding:14px 16px calc(14px + var(--safe-b))}
+}
