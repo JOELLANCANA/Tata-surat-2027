@@ -730,4 +730,7 @@ perbedaan yang perlu diketahui:
   bawah terangkat; nama bulan, badge total, progress, angka
   Masuk/Keluar/Distribusi, dan tombol Riwayat tetap terbaca,
   bulan terpilih menonjol, ponsel 2 kolom, desktop grid.
-  Aset `?v=20261227z`.
+  Aset `?v=20261227aa`.
+- Agenda model Notes (27 Des 2026): tombol Agenda Terdekat dan
+  Pinjam Kendaraan Terdekat memakai latar sticky notes kuning
+  yang sama dengan Galeri, tetap jelas diketuk dan membuka rincian.
