@@ -674,3 +674,18 @@ perbedaan yang perlu diketahui:
   pill yang melebar ke kanan dan bisa digeser menyamping, bukan panel
   memanjang ke bawah; hamburger disembunyikan, penanda aktif hijau
   mengikuti seksi, nav bawah ponsel tetap ada.
+- App Workspace modern (27 Des 2026): beranda fokus Hero + Ringkasan
+  Tahun Berjalan (4 KPI sejajar penuh) + Akses Cepat + Galeri 12 bulan
+  + Rekap + Pengumuman + Agenda Terdekat + Informasi; Riwayat Surat,
+  Distribusi, Arsip SK, dan Kalender Agenda menjadi tampilan/tab
+  terpisah. Satu pemilih tahun global di bilah atas konten. Desktop
+  ≥1024px sidebar kiri tetap 240px berkelompok Utama/Persuratan/
+  Agenda & Info, header judul halaman aktif + pencarian global +
+  Login Admin, Galeri 4×3 (6×2 layar sangat lebar), filter sebaris.
+  Tablet 768–1023px menu atas geser samping. Android/iOS ≤767px
+  header ringkas logo+judul singkat+ikon Login (tanpa hamburger),
+  bottom navigation 5 tab, Menu membuka sheet, Galeri 2 kolom,
+  Akses Cepat baris ikon geser samping label singkat, filter
+  pencarian + tombol Filter bottom sheet, footer hijau tua kontras
+  krem/putih, chat ikon bulat kecil di atas nav bawah, label
+  terkecil 12px. Aset `?v=20261227t`.

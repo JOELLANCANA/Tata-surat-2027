@@ -1362,3 +1362,139 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   :root{--header-tinggi:114px}
   .notif-distribusi{top:calc(122px + var(--safe-t))}
 }
+
+/* ===== App Workspace modern (27 Des 2026) =====
+   Desktop: sidebar kiri 240px + header judul/pencarian/login.
+   Android/iOS: header ringkas + bottom nav 5 tab + sheet Menu/Filter. */
+:root{--sidebar-w:240px}
+#landing .view[hidden]{display:none!important}
+.landing-sidebar .brand{padding:2px 4px 14px;border-bottom:1px solid var(--line)}
+.landing-sidebar .brand-text strong{white-space:normal;line-height:1.25}
+.nav-grup-label{display:block;font-size:12px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--muted);padding:14px 12px 5px}
+.workspace-judul{display:grid;line-height:1.25;min-width:0}
+.workspace-judul strong{font-size:19px;color:var(--teal-dark)}
+.workspace-judul small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pencarian-global{display:flex;align-items:center;gap:6px;margin-left:auto;width:min(360px,34vw)}
+.pencarian-global input{min-height:44px;border-radius:999px;padding:9px 16px}
+.pencarian-global button{flex:none;width:44px;height:44px;border-radius:50%;border:0;
+  background:var(--teal);color:#fff;font-size:20px;cursor:pointer}
+.workspace-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;
+  padding:10px max(18px,calc((100% - 1152px)/2));background:#fffdf7;
+  border-bottom:1px solid var(--line)}
+.workspace-toolbar .tahun-pilih select{min-width:210px;min-height:44px;font-weight:700;color:var(--teal-dark)}
+.workspace-toolbar .badge{margin-bottom:12px}
+.toolbar-catatan{flex:1 1 260px;padding-bottom:12px}
+.brand-mobile{display:none}
+.login-ikon{display:none}
+.filter-grup{display:contents}
+.filter-sheet-head,.btn-filter,.filter-terapkan{display:none}
+.filter-bar{flex-wrap:nowrap;align-items:center}
+.filter-bar .kontrol-cari{flex:1 1 280px}
+.filter-bar select{width:auto;min-width:170px}
+#heroStats.stats{grid-template-columns:repeat(4,1fr);max-width:none;width:100%}
+#heroStats .stat b{font-size:30px}
+.galeri-row strong{font-size:17px}
+.site-footer{background:#004d2e;color:#fff8e7}
+.site-footer .brand-text strong,.site-footer .brand-text small{color:#fff8e7}
+.site-footer p,.site-footer .muted{color:#f7ecd2}
+.site-footer a{color:#fff;font-weight:700;text-decoration:underline}
+@media(min-width:1024px){
+  #landing{padding-left:var(--sidebar-w)}
+  .landing-sidebar{position:fixed;inset:0 auto 0 0;width:var(--sidebar-w);z-index:44;
+    overflow-y:auto;padding:calc(18px + var(--safe-t)) 16px calc(18px + var(--safe-b));
+    background:linear-gradient(180deg,#fffdf7,#fbf6e9);border-right:1px solid var(--line);
+    box-shadow:8px 0 28px rgba(23,32,27,.05)}
+  .landing-sidebar .top-nav{display:grid!important;gap:3px;overflow:visible;padding:6px 0}
+  .landing-sidebar .top-nav a{display:flex;align-items:center;min-height:46px;padding:10px 12px;
+    border-radius:12px;font-size:14px;font-weight:650;color:var(--ink);text-decoration:none}
+  .landing-sidebar .top-nav a:hover{background:var(--teal-soft)}
+  .landing-sidebar .top-nav a.active{background:linear-gradient(145deg,#0a8a44,#004d2e);color:#fff;
+    box-shadow:inset 3px 0 0 var(--gold),0 6px 16px rgba(0,77,46,.22)}
+  .site-header{top:0}
+  .galeri-grid{grid-template-columns:repeat(4,1fr)}
+  .quick-grid{grid-template-columns:repeat(8,1fr)}
+  .landing-bottom-nav{display:none!important}
+  .chat-fab{right:22px;bottom:calc(22px + var(--safe-b))}
+}
+@media(min-width:1600px){.galeri-grid{grid-template-columns:repeat(6,1fr)}}
+@media(min-width:768px) and (max-width:1023px){
+  .landing-sidebar{position:sticky;top:0;z-index:43;background:#fffdf7;border-bottom:1px solid var(--line);
+    padding:8px 14px}
+  .landing-sidebar .brand{display:none}
+  .landing-sidebar .top-nav{display:flex!important;overflow-x:auto;gap:6px;padding:2px;scrollbar-width:none}
+  .landing-sidebar .top-nav::-webkit-scrollbar{display:none}
+  .nav-grup-label{display:none}
+  .landing-sidebar .top-nav a{flex:none;min-height:44px;display:flex;align-items:center;
+    padding:8px 14px;border:1px solid #e3d3a8;border-radius:999px;background:#fff;
+    font-size:13px;font-weight:700;color:var(--teal-dark);text-decoration:none}
+  .landing-sidebar .top-nav a.active{background:var(--teal);color:#fff}
+  .site-header{top:60px}
+  .galeri-grid{grid-template-columns:repeat(3,1fr)}
+  #heroStats.stats{grid-template-columns:repeat(4,1fr)}
+  .quick-grid{grid-template-columns:repeat(8,1fr)}
+}
+@media(max-width:767px){
+  .landing-sidebar{position:fixed;left:0;right:0;bottom:0;z-index:58;
+    max-height:86dvh;overflow-y:auto;padding:18px 18px calc(18px + var(--safe-b));
+    background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.28);
+    transform:translateY(105%);transition:transform .25s ease;visibility:hidden}
+  body.menu-terbuka .landing-sidebar{transform:none;visibility:visible}
+  .landing-sidebar .top-nav{display:grid!important;gap:4px;overflow:visible;padding:4px 0}
+  .landing-sidebar .top-nav a{display:flex;align-items:center;min-height:50px;padding:10px 14px;
+    border-radius:14px;background:#fffdf7;border:1px solid var(--line);
+    font-size:15px;font-weight:700;color:var(--ink);text-decoration:none}
+  .landing-sidebar .top-nav a.active{background:var(--teal);color:#fff}
+  .site-header{flex-wrap:nowrap;gap:10px}
+  .brand-mobile{display:flex;flex:1 1 auto}
+  .workspace-judul,.pencarian-global{display:none}
+  .btn-login-top{margin-left:auto;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%}
+  .login-teks{display:none}.login-ikon{display:inline;font-size:18px}
+  .hamburger{display:none!important}
+  .workspace-toolbar{padding:10px 16px;align-items:center}
+  .workspace-toolbar .tahun-pilih{flex:1 1 170px}
+  .workspace-toolbar .tahun-pilih select{width:100%;min-width:0;min-height:48px}
+  .workspace-toolbar .badge{margin-bottom:0}
+  .toolbar-catatan{display:none}
+  #heroStats.stats{grid-template-columns:repeat(2,1fr)}
+  #heroStats .stat b{font-size:24px}
+  .galeri-grid{grid-template-columns:repeat(2,1fr)!important}
+  .quick-grid{display:flex;overflow-x:auto;gap:10px;padding:2px 2px 10px;
+    scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .quick-grid::-webkit-scrollbar{display:none}
+  .quick{flex:0 0 78px;scroll-snap-align:start;min-height:82px;font-size:12px}
+  .filter-bar{display:flex;flex-wrap:nowrap;gap:10px;width:100%}
+  .filter-bar .kontrol-cari{flex:1 1 auto;min-width:0}
+  .btn-filter{display:inline-flex;flex:none;min-height:48px;border-radius:12px;padding-inline:16px}
+  .filter-grup{display:none}
+  .filter-bar.filter-terbuka .filter-grup{display:grid;gap:14px;position:fixed;
+    left:0;right:0;bottom:0;z-index:59;padding:18px 18px calc(18px + var(--safe-b));
+    background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.28)}
+  .filter-sheet-head{display:flex;align-items:center;justify-content:space-between}
+  .filter-sheet-head strong{font-size:17px;color:var(--teal-dark)}
+  .filter-grup label{font-size:13px}
+  .filter-grup select{width:100%;min-width:0;min-height:50px}
+  .filter-terapkan{display:inline-flex;min-height:50px;border-radius:14px}
+  .chat-fab{width:54px;height:54px;min-height:54px;padding:0;border-radius:50%;
+    right:16px;bottom:calc(86px + var(--safe-b));justify-content:center}
+  .chat-fab span{display:none}
+  .chat-panel{bottom:calc(150px + var(--safe-b))}
+  .landing-bottom-nav{z-index:50}
+  body{padding-bottom:calc(74px + var(--safe-b))}
+}
+/* Label terkecil terbaca: minimum 12px di landing */
+#landing .badge,#landing .cal-dow,#landing .cal-count,#landing .galeri-row,
+#landing .stat span,#landing .hero-pill,#landing .nav-grup-label,
+#landing .landing-bottom-nav span,#landing .quick{font-size:12px}
+#landing .sel-pihak::before,#landing .sel-status::before,
+#landing .rekap-table td::before{font-size:12px}
+@media(prefers-reduced-motion:reduce){.landing-sidebar{transition:none}}
+#landing .brand-text small,#landing .sel-tgl,#landing .galeri-head .badge.beige{font-size:12px!important}
+.dash-bottom-nav button,.dash-nav .nav-group,#dashSheetBody .nav-group{font-size:12px}
+.workspace-main{width:100%;max-width:none}
+#landing .view>.band{padding-inline:max(18px,calc((100% - 1152px)/2))}
+@media(max-width:767px){
+  :root{--header-tinggi:76px}
+  .notif-distribusi{top:calc(84px + var(--safe-t))}
+  #landing .view>.band{padding-inline:18px}
+}

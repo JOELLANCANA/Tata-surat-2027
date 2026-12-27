@@ -913,14 +913,14 @@ function tampilSlideHero(idx, daftar) {
 
 function renderQuick() {
   const items = [
-    ["masuk", "Surat Masuk", "", "#riwayat", "masuk"],
-    ["keluar", "Surat Keluar", "", "#riwayat", "keluar"],
-    ["galeri", "Galeri Surat", "", "#galeri", ""],
+    ["masuk", "Masuk", "", "#riwayat", "masuk"],
+    ["keluar", "Keluar", "", "#riwayat", "keluar"],
+    ["galeri", "Galeri", "", "#galeri", ""],
     ["distribusi", "Distribusi", "", "#distribusi-publik", ""],
-    ["sk", "Arsip SK", "", "#arsip-sk", ""],
-    ["pengumuman", "Pengumuman", "", "#pengumuman", ""],
+    ["sk", "SK", "", "#arsip-sk", ""],
+    ["pengumuman", "Kabar", "", "#pengumuman", ""],
     ["agenda", "Agenda", "", "#agenda", ""],
-    ["login", "Login Admin", "", "", "login"]
+    ["login", "Login", "", "", "login"]
   ];
   $("#quickGrid").innerHTML = items.map(i =>
     '<button type="button" class="quick" data-quick="' + esc(i[4] || i[3]) + '" data-target="' + esc(i[3]) + '">' + ICONS[i[0]] + "<span>" + esc(i[1]) + "</span></button>"
@@ -929,12 +929,12 @@ function renderQuick() {
     const q = b.dataset.quick;
     if (q === "login") return showLogin();
     if (q === "masuk" || q === "keluar") setRiwayatTab(q);
-    const el = $(b.dataset.target); if (el) el.scrollIntoView({ behavior: "smooth" });
+    tampilkanTampilanUntukTarget(b.dataset.target);
   }));
 }
 function statCards(s) {
   s = s || {};
-  const defs = [["suratMasuk", "Surat Masuk"], ["suratKeluar", "Surat Keluar"], ["distribusi", "Distribusi"]];
+  const defs = [["suratMasuk", "Surat Masuk"], ["suratKeluar", "Surat Keluar"], ["distribusi", "Distribusi"], ["arsipSk", "Arsip SK"]];
   return defs.map(d => '<div class="stat"><b>' + esc(s[d[0]] == null ? "—" : Number(s[d[0]]).toLocaleString("id-ID")) + "</b><span>" + d[1] + "</span></div>").join("");
 }
 function badgeStatus(v) {
@@ -1432,7 +1432,7 @@ function pasangTombolRekap(root) {
   $$("[data-rekap-tahun]", root || document).forEach(b => b.addEventListener("click", () => {
     const th = Number(b.dataset.rekapTahun);
     if (!$("#dashboard").hidden) { gantiTahun(th, { tanpaMuat: true }); renderDashView("rekap-tahunan"); }
-    else { gantiTahun(th); const el = $("#rekap-tahunan"); if (el) el.scrollIntoView({ behavior: "smooth" }); }
+    else { gantiTahun(th); tampilkanTampilan("beranda", "rekap-tahunan"); }
   }));
 }
 function renderRekapPublik() {
@@ -1445,7 +1445,7 @@ function renderStatistikTahun() {
   const info = $("#statistikTahunInfo"), hero = $("#heroStats");
   if (!hero) return;
   const rk = hitungRekapTahun(state.tahunTerpilih);
-  hero.innerHTML = statCards({ suratMasuk: rk.total.masuk, suratKeluar: rk.total.keluar, distribusi: rk.total.distribusi });
+  hero.innerHTML = statCards({ suratMasuk: rk.total.masuk, suratKeluar: rk.total.keluar, distribusi: rk.total.distribusi, arsipSk: rk.total.sk });
   if (info) info.textContent = state.tahunTerpilih === tahunBerjalan()
     ? "Statistik tahun berjalan " + state.tahunTerpilih + ":"
     : "Statistik arsip tahun " + state.tahunTerpilih + ":";
@@ -1635,10 +1635,10 @@ function renderGaleri() {
   const bulanAktif = ($("#riwayatBulan") && $("#riwayatBulan").value) || bulanBawaanTahun(state.tahunTerpilih);
   /* Galeri = bulan-bulan dalam tahun terpilih (arsip tahun lalu utuh). */
   const daftar = bulanDalamTahun(state.tahunTerpilih).map(ym => ({ ym: ym, nama: namaBulanYm(ym) }));
-  const tampil = state.galeriSemua ? daftar : daftar.slice(0, 6);
+  const tampil = daftar;
   const top = $("#galeriToggleTop");
   if (top) {
-    top.hidden = daftar.length <= 6;
+    top.hidden = true;
     top.textContent = state.galeriSemua ? "Tampilkan sedikit" : "Lihat semua " + daftar.length + " bulan";
     top.onclick = () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); };
   }
@@ -1661,7 +1661,7 @@ function renderGaleri() {
     $("#distribusiBulan").value = ym;
     state.halaman.riwayat = 1; state.halaman.distribusi = 1;
     loadPublik();
-    const r = $("#riwayat"); if (r) r.scrollIntoView({ behavior: "smooth" });
+    tampilkanTampilan("riwayat", "riwayat");
   };
   $$("#galeriGrid [data-galeri-card]").forEach(c => {
     c.addEventListener("click", () => buka(c.dataset.galeriCard));
@@ -1838,7 +1838,7 @@ function skeletonPublik() {
   const skel = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="muted small">Memuat data terbaru…</p>';
   ["riwayatList", "distribusiPublikList", "skList"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = skel; });
   $("#pengumumanList").innerHTML = skel;
-  $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
+  $("#heroStats").innerHTML = ["Surat Masuk", "Surat Keluar", "Distribusi", "Arsip SK"].map(l => '<div class="stat"><b class="skeleton-angka">…</b><span>' + l + "</span></div>").join("");
   const rk = $("#rekapTahunanIsi"); if (rk) rk.innerHTML = skel;
 }
 /* Baris "Arsip tercatat tahun …" memakai sumber yang sama dengan kartu
@@ -2111,14 +2111,14 @@ const EDIT_MAP = {
 const canEdit = col => (EDIT_MAP[state.role] || []).includes(col);
 const VIEWS = [
   ["ringkasan", "Ringkasan", "ringkasan", null],
-  ["masuk", "Surat Masuk", "masuk", "surat_masuk"],
-  ["keluar", "Surat Keluar", "keluar", "surat_keluar"],
+  ["masuk", "Masuk", "masuk", "surat_masuk"],
+  ["keluar", "Keluar", "keluar", "surat_keluar"],
   ["distribusi", "Buat Distribusi", "distribusi", "distribusi"],
   ["arsip-distribusi", "Arsip Distribusi", "agenda", "distribusi"],
-  ["sk", "Arsip SK", "sk", "arsip_sk"],
+  ["sk", "SK", "sk", "arsip_sk"],
   ["rekap-tahunan", "Rekap Tahunan", "ringkasan", null],
   ["agenda-kendaraan", "Agenda & Kendaraan", "agenda", null],
-  ["pengumuman", "Pengumuman", "pengumuman", "pengumuman"],
+  ["pengumuman", "Kabar", "pengumuman", "pengumuman"],
   ["penerima", "Data Penerima", "penerima", "penerima"],
   ["foto-hero", "Foto Hero & Informasi", "galeri", null],
   ["pengaturan", "Pengaturan", "pengaturan", "pengaturan"]
@@ -3660,6 +3660,111 @@ function logout(showMsg) {
   showLanding();
 }
 
+
+/* ---------- App Workspace: beranda + modul/tab terpisah ---------- */
+const PETA_TARGET_VIEW = { top: "beranda", heroSection: "beranda", galeri: "beranda",
+  "rekap-tahunan": "beranda", pengumuman: "beranda", "agenda-terdekat": "beranda",
+  informasi: "beranda", riwayat: "riwayat", "distribusi-publik": "distribusi",
+  "arsip-sk": "arsip-sk", agenda: "agenda" };
+const JUDUL_VIEW = { beranda: "Beranda", riwayat: "Riwayat Surat",
+  distribusi: "Distribusi Surat", "arsip-sk": "Arsip SK", agenda: "Kalender Agenda" };
+let viewAktif = "beranda";
+function tampilkanTampilan(view, targetId, tanpaHash) {
+  if (!JUDUL_VIEW[view]) view = "beranda";
+  viewAktif = view;
+  $$("#landing .view[data-view]").forEach(v => { v.hidden = v.dataset.view !== view; });
+  document.body.classList.remove("menu-terbuka");
+  const btnMenu = $("#btnMenuBawah");
+  if (btnMenu) btnMenu.setAttribute("aria-expanded", "false");
+  const judul = $("#judulHalamanAktif");
+  if (judul) judul.textContent = JUDUL_VIEW[view];
+  const hashAktif = "#" + (targetId || (view === "beranda" ? "top" :
+    view === "distribusi" ? "distribusi-publik" : view));
+  $$("#topNav a").forEach(a => {
+    const aktif = a.getAttribute("href") === hashAktif ||
+      (!targetId && a.dataset.targetView === view && a.getAttribute("href") ===
+        (view === "beranda" ? "#top" : hashAktif));
+    a.classList.toggle("active", aktif);
+    if (aktif) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const petaBawah = { beranda: "top", riwayat: "riwayat", distribusi: "riwayat",
+    "arsip-sk": "riwayat", agenda: "agenda" };
+  $$("#landingBottomNav [data-bottom-nav]").forEach(a => {
+    const aktif = targetId === "galeri" ? a.dataset.bottomNav === "galeri"
+      : a.dataset.bottomNav === petaBawah[view];
+    a.classList.toggle("active", aktif);
+    if (aktif) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  if (!tanpaHash && location.hash !== hashAktif) {
+    try { history.pushState(null, "", hashAktif); } catch (e) { location.hash = hashAktif; }
+  }
+  requestAnimationFrame(() => {
+    const el = targetId && targetId !== "top" ? document.getElementById(targetId) : null;
+    if (el && view === "beranda") el.scrollIntoView({ behavior: "smooth", block: "start" });
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+function tampilkanTampilanUntukTarget(target) {
+  const id = String(target || "").replace(/^#/, "") || "top";
+  tampilkanTampilan(PETA_TARGET_VIEW[id] || "beranda", id === "top" ? "" : id);
+}
+function pasangWorkspace() {
+  document.addEventListener("click", e => {
+    const a = e.target.closest ? e.target.closest('#landing a[href^="#"]') : null;
+    if (!a) return;
+    const id = (a.getAttribute("href") || "").slice(1);
+    if (!(id in PETA_TARGET_VIEW)) return;
+    e.preventDefault();
+    tampilkanTampilan(PETA_TARGET_VIEW[id], id === "top" ? "" : id);
+  });
+  window.addEventListener("hashchange", () => {
+    if (!$("#landing") || $("#landing").hidden) return;
+    const id = location.hash.slice(1);
+    if (id in PETA_TARGET_VIEW) tampilkanTampilan(PETA_TARGET_VIEW[id], id === "top" ? "" : id, true);
+  });
+  const btnMenu = $("#btnMenuBawah");
+  if (btnMenu) btnMenu.addEventListener("click", () => {
+    const terbuka = document.body.classList.toggle("menu-terbuka");
+    btnMenu.setAttribute("aria-expanded", terbuka ? "true" : "false");
+  });
+  /* Filter ponsel: tombol Filter membuka bottom sheet; desktop sebaris. */
+  $$("[data-filter-bar]").forEach(bar => {
+    const buka = bar.querySelector("[data-buka-filter]");
+    if (buka) buka.addEventListener("click", () => {
+      const terbuka = bar.classList.toggle("filter-terbuka");
+      buka.setAttribute("aria-expanded", terbuka ? "true" : "false");
+    });
+    bar.querySelectorAll("[data-tutup-filter]").forEach(b =>
+      b.addEventListener("click", () => {
+        bar.classList.remove("filter-terbuka");
+        if (buka) buka.setAttribute("aria-expanded", "false");
+      }));
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    document.body.classList.remove("menu-terbuka");
+    $$("[data-filter-bar].filter-terbuka").forEach(b => b.classList.remove("filter-terbuka"));
+  });
+  const formCari = $("#pencarianGlobal");
+  if (formCari) formCari.addEventListener("submit", e => {
+    e.preventDefault();
+    const kata = ($("#cariGlobal").value || "").trim();
+    const keSk = /\bsk\b|keputusan/i.test(kata);
+    if (keSk) {
+      $("#skCari").value = kata.replace(/\bsk\b/i, "").trim();
+      state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik();
+      tampilkanTampilan("arsip-sk", "arsip-sk");
+    } else {
+      $("#riwayatCari").value = kata;
+      state.halaman.riwayat = 1; renderRiwayat();
+      tampilkanTampilan("riwayat", "riwayat");
+    }
+  });
+  const awal = location.hash.slice(1);
+  if (awal in PETA_TARGET_VIEW) tampilkanTampilan(PETA_TARGET_VIEW[awal], awal === "top" ? "" : awal, true);
+  else tampilkanTampilan("beranda", "", true);
+}
+
 /* ---------- Inisialisasi ---------- */
 function init() {
   $("#demoBanner").hidden = !DEMO;
@@ -3710,14 +3815,11 @@ function init() {
     a.classList.toggle("active", aktif);
     if (aktif) {
       a.setAttribute("aria-current", "page");
-      a.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      /* tanpa gulir paksa: sidebar/sheet tetap stabil */
     } else a.removeAttribute("aria-current");
   });
   tautanAtas.forEach(a => a.addEventListener("click", () => tandaiAtas(a.getAttribute("href"))));
-  if (btnMenuBawah) btnMenuBawah.addEventListener("click", () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    if (topNav) topNav.scrollTo({ left: 0, behavior: "smooth" });
-  });
+  /* Tombol Menu nav bawah membuka sheet menu (pasangWorkspace). */
   const navBawah = $$("#landingBottomNav [data-bottom-nav]");
   if (navBawah.length && window.IntersectionObserver) {
     const tandaiAktif = (id) => navBawah.forEach(a => {
@@ -3799,8 +3901,9 @@ function init() {
     const pengamat = new IntersectionObserver(entri => {
       entri.forEach(e => { if (e.isIntersecting) { e.target.classList.add("reveal-visible"); pengamat.unobserve(e.target); } });
     }, { threshold: 0.06 });
-    $$("#landing main > .band").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
+    $$("#landing .view > .band").forEach(el => { el.classList.add("reveal-init"); pengamat.observe(el); });
   }
+  pasangWorkspace();
   loadPublik();
   setTimeout(() => loadAgenda(false), 2500);
   if (state.token && state.role) showDashboard();
@@ -4226,7 +4329,7 @@ async function chatKirim(teks) {
 function chatLompat(btn) {
   const ke = btn.dataset.chatKe, bulan = btn.dataset.chatBulan || "", kata = btn.dataset.chatKata || "";
   chatBuka(true);
-  const gulir = id => { const el = document.getElementById(id); if (el) setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "start" }), 80); };
+  const gulir = id => { setTimeout(() => tampilkanTampilanUntukTarget("#" + id), 80); };
   if (ke === "riwayat-masuk" || ke === "riwayat-keluar") {
     const sel = $("#riwayatBulan");
     if (bulan && sel && Array.from(sel.options).some(o => o.value === bulan)) sel.value = bulan;
