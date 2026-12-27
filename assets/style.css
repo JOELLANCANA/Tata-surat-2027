@@ -1811,3 +1811,30 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   .galeri-toggle,.galeri-toggle-bawah{display:none!important}
   #galeri .galeri-ekstra{display:block!important}
 }
+
+/* ===== Header tanpa judul Beranda: pencarian, lonceng, Login Admin sejajar (27 Des 2026) ===== */
+.site-header{flex-wrap:nowrap;gap:10px}
+.site-header .pencarian-global{display:flex;flex:1 1 auto;min-width:0;width:auto;
+  max-width:640px;margin-left:0}
+.site-header .pencarian-global input{flex:1 1 auto;min-width:0}
+.site-header .btn-notif{margin-left:auto}
+.site-header .btn-login-top{flex:none;min-height:46px;margin-left:0;
+  border-radius:999px;white-space:nowrap}
+@media(max-width:767px){
+  .site-header{gap:8px;padding:calc(8px + var(--safe-t)) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+  .site-header .brand-mobile{flex:none}
+  .site-header .brand-mobile .brand-text{display:none}
+  .site-header .brand-mobile .brand-logo{width:38px;height:38px}
+  .site-header .pencarian-global{display:flex;gap:6px}
+  .site-header .pencarian-global input{min-height:44px;padding:8px 12px;font-size:16px}
+  .site-header .pencarian-global button{width:42px;height:42px}
+  .site-header .btn-notif{width:44px;height:44px;min-height:44px;margin-left:0}
+  .site-header .btn-login-top{width:auto;height:46px;min-height:46px;
+    padding:0 12px;margin-left:0;font-size:12.5px}
+  .site-header .login-teks{display:inline}
+  .site-header .login-ikon{display:none}
+}
+@media(max-width:380px){
+  .site-header .brand-mobile{display:none}
+  .site-header .btn-login-top{padding:0 9px;font-size:12px}
+}
