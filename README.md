@@ -668,4 +668,9 @@ perbedaan yang perlu diketahui:
 - Dashboard: nav bawah 5 item + sheet Lainnya 2 kolom (ponsel ≤820px),
   rel ikon 92px (tablet 821–1024px), sidebar penuh (≥1025px), tombol
   kembali "← Lihat Situs" di header.
-- Aset `?v=20261227r`.
+- Aset `?v=20261227s`.
+- Menu atas sejajar ke samping (27 Des 2026): di ponsel & tablet
+  (≤1099px) menu Home–Informasi tetap di atas sebagai satu baris chip
+  pill yang melebar ke kanan dan bisa digeser menyamping, bukan panel
+  memanjang ke bawah; hamburger disembunyikan, penanda aktif hijau
+  mengikuti seksi, nav bawah ponsel tetap ada.

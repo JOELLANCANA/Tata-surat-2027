@@ -1333,3 +1333,32 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   html{scroll-behavior:auto}
   .landing-bottom-nav a:active,.landing-bottom-nav button:active{transform:none}
 }
+
+/* ===== Menu atas sejajar ke samping (27 Des 2026) =====
+   Permintaan user: menu tetap di atas, melebar ke kanan satu baris
+   yang bisa digeser menyamping, bukan memanjang ke bawah.
+   Berlaku ponsel & tablet (≤1099px); desktop navigasi penuh. */
+@media(max-width:1099px){
+  .site-header{flex-wrap:wrap;row-gap:2px}
+  .hamburger{display:none!important}
+  .top-nav{display:flex!important;position:static;order:4;width:100%;
+    flex-direction:row;flex-wrap:nowrap;align-items:center;gap:6px;
+    overflow-x:auto;overflow-y:hidden;padding:6px 2px 8px;margin:0;
+    background:transparent;border:0;border-radius:0;box-shadow:none;
+    max-height:none;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+  .top-nav::-webkit-scrollbar{display:none}
+  .top-nav a{flex:none;white-space:nowrap;scroll-snap-align:start;
+    display:flex;align-items:center;min-height:40px;padding:.45rem .85rem;
+    border-radius:999px;font-size:13.5px;font-weight:700;color:var(--uin-hijau-tua,#004d2e);
+    background:linear-gradient(180deg,#fff,#faf3e0);border:1px solid #e3d3a8;
+    box-shadow:0 2px 6px rgba(0,60,35,.10),inset 0 1px 0 #fff}
+  .top-nav a:active{transform:scale(.97)}
+  .top-nav a.active{background:linear-gradient(180deg,#0a8a44,#007a3d);color:#fff;
+    border-color:var(--uin-emas,#c9a227);
+    box-shadow:0 3px 10px rgba(0,77,46,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+}
+@media(max-width:767px){
+  :root{--header-tinggi:114px}
+  .notif-distribusi{top:calc(122px + var(--safe-t))}
+}
