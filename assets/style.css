@@ -1838,3 +1838,9 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
   .site-header .brand-mobile{display:none}
   .site-header .btn-login-top{padding:0 9px;font-size:12px}
 }
+
+/* Bilah progres muat bertahap statistik kategori */
+.muat-progres{height:8px;border-radius:999px;background:#eadfc4;overflow:hidden;margin:10px 0}
+.muat-progres span{display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,#007a3d,#c9a227);transition:width .4s ease}
+@media(prefers-reduced-motion:reduce){.muat-progres span{transition:none}}

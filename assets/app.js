@@ -122,6 +122,7 @@ const state = {
   ringkasanDariBackend: false,
   ringkasanCakupanTahun: {}, // tahun yang ringkasanBulan-nya lengkap dari backend
   melengkapiRingkasan: false,
+  tahunMelengkapi: null,
   lengkapiBerikut: null,
   ringkasanGagalTahun: {},   // tahun -> true bila pelengkapan bulan gagal (dicoba lagi saat polling)
   skTahunDiinisialisasi: false,
@@ -325,7 +326,7 @@ function gantiTahun(th, opsi) {
   if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
   renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderSkPublik(); renderStatistikKategori();
   if (!opsi || !opsi.tanpaMuat) {
-    if (!$("#landing").hidden) loadPublik();
+    if (!$("#landing").hidden) { lengkapiRingkasanBulan(); loadPublik(); }
   }
 }
 function tglIndo(iso) {
@@ -818,20 +819,50 @@ function demoApi(action, payload) {
 }
 
 /* ---------- API backend Apps Script ---------- */
+/* Panggilan publicData yang sama digabung: loadPublik, pelengkapan
+   12 bulan, polling, dan cek distribusi tidak lagi meminta bulan yang
+   sama berkali-kali bersamaan. Hasil segar dipakai ulang 15 detik
+   (stale-while-revalidate singkat); salinan dikembalikan agar mutasi
+   pemanggil tidak menimpa cache. */
+const janjiPublik = new Map(), hasilPublik = new Map();
+const salinJson = v => v == null ? v : JSON.parse(JSON.stringify(v));
 async function api(action, payload) {
   if (DEMO) return demoApi(action, payload);
+  if (action === "publicData") {
+    const kunci = JSON.stringify(payload || {});
+    const hasil = hasilPublik.get(kunci);
+    if (hasil && Date.now() - hasil.waktu < 15000) return salinJson(hasil.data);
+    if (janjiPublik.has(kunci)) return salinJson(await janjiPublik.get(kunci));
+    const janji = apiMentah(action, payload).then(data => {
+      hasilPublik.set(kunci, { waktu: Date.now(), data: data });
+      return data;
+    }).finally(() => janjiPublik.delete(kunci));
+    janjiPublik.set(kunci, janji);
+    return salinJson(await janji);
+  }
+  return apiMentah(action, payload);
+}
+async function apiMentah(action, payload) {
   let res;
+  const pengendali = window.AbortController ? new AbortController() : null;
+  const timerBatas = pengendali ? setTimeout(() => pengendali.abort(), 30000) : null;
   try {
     res = await fetch(API_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: action, token: state.token || "", payload: payload || {} })
+      body: JSON.stringify({ action: action, token: state.token || "", payload: payload || {} }),
+      signal: pengendali ? pengendali.signal : undefined
     });
-  } catch (e) { throw new Error("Tidak dapat menghubungi server. Periksa koneksi dan API_URL di config.js."); }
+  } catch (e) {
+    if (e && e.name === "AbortError")
+      throw new Error("Server terlalu lama merespons (lebih dari 30 detik). Silakan coba lagi.");
+    throw new Error("Tidak dapat menghubungi server. Periksa koneksi dan API_URL di config.js.");
+  } finally { if (timerBatas) clearTimeout(timerBatas); }
   let json;
   try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
   if (!json || json.ok !== true) throw new Error((json && json.error) || "Permintaan gagal.");
   if (action === "save" || action === "delete" || action === "uploadFile") {
+    hasilPublik.clear();
     cacheListAdmin.clear();
     /* Input dashboard langsung tertulis ke Spreadsheet/Drive oleh backend;
        segarkan data publik di latar agar landing ikut terbaru <1 menit. */
@@ -1266,11 +1297,35 @@ function renderStatistikKategori() {
   const totKeluar = baris.reduce((a, r) => a + r.keluar, 0);
   const totSemua = totMasuk + totKeluar;
   const ringkasan = $("#statistikKategoriRingkasan");
+  const lengkapAwal = bulanAda.length >= bulanTahun.length;
+  const gagalMuat = !!state.ringkasanGagalTahun[String(th)];
+  const pasangCobaLagi = () => {
+    const b = $("#statistikKategoriCobaLagi");
+    if (b) b.addEventListener("click", () => {
+      state.ringkasanGagalTahun[String(th)] = false;
+      renderStatistikKategori();
+      lengkapiRingkasanBulan();
+    });
+  };
   if (!baris.length) {
-    if (ringkasan) ringkasan.textContent =
-      "Statistik kategori tahun " + th + " sedang dimuat…";
-    el.innerHTML = '<p class="muted">Statistik kategori tahun ' + th +
-      " sedang dimuat dari server…</p>";
+    if (lengkapAwal) {
+      /* Tahun kosong yang sudah tuntas dimuat bukan lagi "sedang dimuat". */
+      if (ringkasan) ringkasan.textContent =
+        "Tidak ada surat terkategori pada tahun " + th + ".";
+      el.innerHTML = '<p class="muted">Tidak ada surat masuk/keluar terkategori pada tahun ' +
+        th + ". Pilih tahun lain untuk melihat statistik kategorinya.</p>";
+      return;
+    }
+    if (ringkasan) ringkasan.textContent = "Statistik kategori tahun " + th +
+      " dimuat bertahap — " + bulanAda.length + " dari " + bulanTahun.length + " bulan selesai.";
+    el.innerHTML = '<p class="muted">Memuat data tahun ' + th + " bertahap: " +
+      bulanAda.length + " dari " + bulanTahun.length + " bulan selesai. Angka tampil begitu bulan pertama tiba, tanpa menunggu semuanya.</p>" +
+      '<div class="muat-progres" role="progressbar" aria-valuemin="0" aria-valuemax="' +
+      bulanTahun.length + '" aria-valuenow="' + bulanAda.length + '"><span style="width:' +
+      Math.round(bulanAda.length / Math.max(1, bulanTahun.length) * 100) + '%"></span></div>' +
+      (gagalMuat ? '<p class="muted small">Sebagian bulan gagal dimuat dari server.</p>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="statistikKategoriCobaLagi">Coba lagi</button>' : "");
+    pasangCobaLagi();
     return;
   }
   if (ringkasan) ringkasan.textContent = baris.length + " kategori · " +
@@ -1302,7 +1357,10 @@ function renderStatistikKategori() {
       ? "Berdasarkan seluruh surat masuk dan keluar tahun " + th + "."
       : "Berdasarkan " + bulanAda.length + " dari " + bulanTahun.length +
         " bulan tahun " + th + "; bulan lain dilengkapi otomatis di latar.") +
-    " Ketuk baris kategori untuk memfilter Riwayat Surat.</p>";
+    " Ketuk baris kategori untuk memfilter Riwayat Surat.</p>" +
+    (!lengkap && gagalMuat
+      ? '<button type="button" class="btn btn-primary btn-sm" id="statistikKategoriCobaLagi">Coba lagi memuat bulan sisanya</button>' : "");
+  pasangCobaLagi();
   $$("#statistikKategoriIsi [data-kategori-statistik]").forEach(tr => {
     const terapkan = () => {
       const kat = tr.dataset.kategoriStatistik;
@@ -1919,6 +1977,8 @@ async function lengkapiRingkasanBulan() {
       bulanDalamTahun(th).every(ym => state.kategoriBulan[ym])) return;
   if (state.melengkapiRingkasan) { state.lengkapiBerikut = th; return; }
   state.melengkapiRingkasan = true;
+  state.tahunMelengkapi = th;
+  renderStatistikKategori();
   const segarkan = () => { isiDropdownBulan(); renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderArsipTercatat(); renderStatistikKategori(); };
   try {
     const waktuCache = muatCacheRingkasan(true);
@@ -1952,11 +2012,17 @@ async function lengkapiRingkasanBulan() {
     }
     for (let percobaan = 0; percobaan < 2 && target.length; percobaan++) {
       if (percobaan) await new Promise(res => setTimeout(res, 1500));
-      /* Dua bulan sekali jalan dengan jeda: 11 permintaan besar paralel
-         membuat ponsel/APK macet (jaringan + parse JSON + render serentak). */
-      for (let i = 0; i < target.length; i += 2) {
+      /* Tiga bulan sekali jalan, dimulai berjenjang 120 ms: terukur
+         ±9 detik per gelombang di backend lama (2 paralel ±11 detik),
+         tanpa membanjiri ponsel/APK seperti 11 paralel. Hasil tiap
+         gelombang langsung ditampilkan. */
+      for (let i = 0; i < target.length; i += 3) {
         if (document.hidden) break;
-        await Promise.all(target.slice(i, i + 2).map(async ym => {
+        /* Pengguna mengganti tahun: hentikan tahun lama, prioritaskan
+           tahun yang sedang dilihat. */
+        if (state.tahunTerpilih !== th) break;
+        await Promise.all(target.slice(i, i + 3).map(async (ym, idx) => {
+          if (idx) await new Promise(res => setTimeout(res, idx * 120));
           try {
             const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
             catatKategoriBulan(ym, data.suratMasuk || [], data.suratKeluar || []);
@@ -1969,7 +2035,7 @@ async function lengkapiRingkasanBulan() {
         }));
         simpanCacheRingkasan();
         segarkan();
-        await new Promise(res => setTimeout(res, 350));
+        await new Promise(res => setTimeout(res, 120));
       }
       target = bulanDalamTahun(th).filter(belumLengkap);
     }
@@ -1979,6 +2045,7 @@ async function lengkapiRingkasanBulan() {
     segarkan();
   } finally {
     state.melengkapiRingkasan = false;
+    state.tahunMelengkapi = null;
     const berikut = state.lengkapiBerikut;
     state.lengkapiBerikut = null;
     if (berikut && berikut !== th) lengkapiRingkasanBulan();
@@ -2392,6 +2459,9 @@ async function loadPublik(opsi) {
     if (cache) terapkanPublik(cache, bulan, bulanDist, tahun);
     else if (!senyap) skeletonPublik();
   }
+  /* Lengkapi bulan-bulan tahun terpilih berjalan paralel sejak awal;
+     bulan yang sama dengan muatan ini digabung oleh dedupe api(). */
+  lengkapiRingkasanBulan();
   state.memuatPublik = true;
   const syncEl = $("#syncInfo"), syncAwal = syncEl.textContent;
   if (state.publik && !DEMO) syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "") + " · memperbarui…";
@@ -2438,14 +2508,9 @@ async function loadPublik(opsi) {
     state.muatPublikBerikut = false;
     if (!$("#landing").hidden) { loadPublik({ senyap: true }); return; }
   }
-  if (state.publik && (!state.ringkasanCakupanTahun[String(state.tahunTerpilih)] ||
-      bulanDalamTahun(state.tahunTerpilih).some(ym => !state.kategoriBulan[ym]))) {
-    /* Lengkapi jumlah bulan lain tahun terpilih saat peramban senggang
-       agar landing tidak melambat (backend baru mengirim sekaligus). */
-    const jalan = () => lengkapiRingkasanBulan();
-    if (window.requestIdleCallback) requestIdleCallback(jalan, { timeout: 6000 });
-    else setTimeout(jalan, 4000);
-  }
+  /* Pelengkapan bulan sudah dimulai paralel di awal loadPublik;
+     panggilan ini hanya memastikan tahun terpilih terbaru ikut antre. */
+  if (state.publik) lengkapiRingkasanBulan();
 }
 /* Real-time: perbarui diam-diam tiap 45 detik saat tab terlihat dan
    setiap kali pengguna kembali ke tab, tanpa memuat ulang halaman.
