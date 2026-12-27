@@ -129,6 +129,8 @@ const state = {
   heroSlideTimer: null,
   infoFotoSig: "",
   notifDistBaseline: false, // data pertama = garis dasar, tidak dinotifikasikan
+  notifDistBulan: "",       // bulan snapshot notifikasi yang sedang dipantau
+  notifDistSnapshot: null,  // identitas distribusi -> jumlah per status
   notifDistAntrean: [],
   notifDistAktif: false,
   notifDistTimer: null,
@@ -264,71 +266,166 @@ function toast(msg, isError) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (isError ? " error" : ""); t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
 }
-/* ---------- Notifikasi real-time distribusi diterima ----------
+/* ---------- Notifikasi real-time pembaruan distribusi ----------
    Banner meluncur di bagian atas landing page (juga tampil di APK
-   karena APK memuat situs live) bila ada distribusi bulan berjalan
-   yang baru berstatus Diterima/Selesai sejak polling sebelumnya.
-   Data pertama yang termuat menjadi garis dasar (tidak dibanjiri
-   notifikasi lama), kunci yang sudah dilihat diingat di perangkat
-   (localStorage) agar tidak berulang, surat Rahasia tersamar, dan
-   foto/lampiran privat tidak pernah ditampilkan. Notifikasi saat
+   karena APK memuat situs live) untuk setiap pembaruan distribusi
+   bulan berjalan sejak polling sebelumnya: distribusi baru yang
+   tercatat/terkirim maupun perubahan status (mis. Terkirim ->
+   Diterima/Selesai). Data pertama yang termuat menjadi garis dasar
+   (data lama tidak dibanjiri notifikasi), snapshot status di memori
+   membuat payload yang sama tidak berulang, surat Rahasia tersamar,
+   dan foto/lampiran privat tidak pernah ditampilkan. Polling tetap
+   45 detik yang sudah ada, tanpa panggilan tambahan. Notifikasi saat
    aplikasi tertutup (push Android) butuh layanan push terpisah. */
-const NOTIF_DIST_KEY = "tatasurat_notif_distribusi_v1";
-const kunciNotifDist = r => String(r.id || (r.nomorSurat + "|" + r.namaPenerima + "|" + r.tanggal)) +
-  "|" + String(r.status || "").toLowerCase();
-const distribusiDiterima = r => ["diterima", "selesai"].includes(String(r.status || "").trim().toLowerCase());
-function bacaNotifDistTerlihat() {
-  try { const v = JSON.parse(localStorage.getItem(NOTIF_DIST_KEY) || "[]");
-    return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); }
+const statusNotifDist = r => String((r && r.status) || "").trim().toLowerCase() || "menunggu";
+const labelStatusNotifDist = status => ({
+  menunggu: "Menunggu", terkirim: "Terkirim",
+  diterima: "Diterima", selesai: "Selesai"
+}[status] || (status ? status.charAt(0).toUpperCase() + status.slice(1) : "Menunggu"));
+const peringkatStatusNotifDist = status => ({
+  menunggu: 0, terkirim: 1, diterima: 2, selesai: 3
+}[status] == null ? 4 : { menunggu: 0, terkirim: 1, diterima: 2, selesai: 3 }[status]);
+/* Backend publik tidak selalu mengirim id/sifat, jadi identitas memakai
+   id bila ada atau gabungan field yang stabil untuk satu penerima.
+   Status sengaja tidak masuk identitas agar transisinya terdeteksi. */
+function identitasNotifDist(r) {
+  if (r && r.id) return "id:" + String(r.id);
+  return ["nomorSurat", "judulSurat", "namaPenerima", "jabatan",
+    "instansiPenerima", "tanggal"].map(f =>
+      String((r && r[f]) || "").trim().toLowerCase()).join("|");
 }
-function simpanNotifDistTerlihat(set) {
-  try { localStorage.setItem(NOTIF_DIST_KEY, JSON.stringify(Array.from(set).slice(-300))); } catch (e) {}
+function snapshotNotifDist(rows) {
+  const snapshot = {};
+  (rows || []).forEach(r => {
+    if (!r || typeof r !== "object") return;
+    const id = identitasNotifDist(r), status = statusNotifDist(r);
+    if (!snapshot[id]) snapshot[id] = { jumlah: {}, contoh: {} };
+    snapshot[id].jumlah[status] = (snapshot[id].jumlah[status] || 0) + 1;
+    if (!snapshot[id].contoh[status]) snapshot[id].contoh[status] = r;
+  });
+  return snapshot;
+}
+function jenisNotifDist(statusBaru, baru) {
+  if (statusBaru === "diterima") return "Surat berhasil diterima";
+  if (statusBaru === "selesai") return "Distribusi surat selesai";
+  if (statusBaru === "terkirim") return "Surat terkirim untuk didistribusikan";
+  if (statusBaru === "menunggu")
+    return baru ? "Distribusi surat baru tercatat" : "Distribusi surat menunggu pengantaran";
+  return "Pembaruan distribusi surat";
 }
 function deteksiNotifikasiDistribusi(rows, bulanDist) {
   if (bulanDist !== bulanIni()) return [];
-  const diterima = (rows || []).filter(distribusiDiterima);
-  const terlihat = bacaNotifDistTerlihat();
-  if (!state.notifDistBaseline) {
-    diterima.forEach(r => terlihat.add(kunciNotifDist(r)));
-    simpanNotifDistTerlihat(terlihat);
+  const snapshotBaru = snapshotNotifDist(rows);
+  /* Garis dasar: muatan pertama bulan berjalan (termasuk pergantian
+     bulan saat halaman tetap terbuka) tidak dinotifikasikan. */
+  if (!state.notifDistBaseline || state.notifDistBulan !== bulanDist) {
     state.notifDistBaseline = true;
+    state.notifDistBulan = bulanDist;
+    state.notifDistSnapshot = snapshotBaru;
     return [];
   }
-  const baru = diterima.filter(r => !terlihat.has(kunciNotifDist(r)));
-  if (!baru.length) return [];
-  baru.forEach(r => terlihat.add(kunciNotifDist(r)));
-  simpanNotifDistTerlihat(terlihat);
+  const snapshotLama = state.notifDistSnapshot || {};
+  const peristiwa = [];
+  Object.keys(snapshotBaru).forEach(id => {
+    const baru = snapshotBaru[id], lama = snapshotLama[id];
+    if (!lama) {
+      Object.keys(baru.jumlah).forEach(status => {
+        for (let i = 0; i < baru.jumlah[status]; i++)
+          peristiwa.push({ baris: baru.contoh[status], statusBaru: status,
+            statusSebelumnya: "", baru: true });
+      });
+      return;
+    }
+    /* Bandingkan jumlah per status (bukan sekadar ada/tidak) agar baris
+       identik yang bertambah tetap terdeteksi dan payload duplikat
+       yang sama persis tidak memunculkan banner lagi. Selisih positif
+       yang berpasangan dengan selisih negatif = transisi status;
+       sisa positif = distribusi baru; penghapusan tidak dinotifikasikan. */
+    const statusSemua = Array.from(new Set(
+      Object.keys(lama.jumlah).concat(Object.keys(baru.jumlah))));
+    const naik = [], turun = [];
+    statusSemua.forEach(status => {
+      const selisih = (baru.jumlah[status] || 0) - (lama.jumlah[status] || 0);
+      if (selisih > 0) naik.push({ status: status, jumlah: selisih });
+      else if (selisih < 0) turun.push({ status: status, jumlah: -selisih });
+    });
+    const urutStatus = (a, b) =>
+      peringkatStatusNotifDist(a.status) - peringkatStatusNotifDist(b.status);
+    naik.sort(urutStatus); turun.sort(urutStatus);
+    let iNaik = 0, iTurun = 0;
+    while (iNaik < naik.length && iTurun < turun.length) {
+      const n = Math.min(naik[iNaik].jumlah, turun[iTurun].jumlah);
+      for (let i = 0; i < n; i++)
+        peristiwa.push({ baris: baru.contoh[naik[iNaik].status],
+          statusBaru: naik[iNaik].status,
+          statusSebelumnya: turun[iTurun].status, baru: false });
+      naik[iNaik].jumlah -= n; turun[iTurun].jumlah -= n;
+      if (!naik[iNaik].jumlah) iNaik++;
+      if (!turun[iTurun].jumlah) iTurun++;
+    }
+    while (iNaik < naik.length) {
+      for (let i = 0; i < naik[iNaik].jumlah; i++)
+        peristiwa.push({ baris: baru.contoh[naik[iNaik].status],
+          statusBaru: naik[iNaik].status, statusSebelumnya: "", baru: true });
+      iNaik++;
+    }
+  });
+  state.notifDistSnapshot = snapshotBaru;
+  if (!peristiwa.length) return [];
   /* Antre maksimal 5 banner; sisanya diringkas satu banner. */
-  const tampil = baru.slice(0, 5);
+  const tampil = peristiwa.slice(0, 5);
   state.notifDistAntrean.push.apply(state.notifDistAntrean, tampil);
-  if (baru.length > tampil.length)
-    state.notifDistAntrean.push({ ringkasan: baru.length - tampil.length });
+  if (peristiwa.length > tampil.length)
+    state.notifDistAntrean.push({ ringkasan: peristiwa.length - tampil.length });
   tampilNotifikasiDistribusi();
-  return baru;
+  return peristiwa;
 }
 function tampilNotifikasiDistribusi() {
   const wadah = $("#notifDistribusi");
   if (!wadah || state.notifDistAktif || !state.notifDistAntrean.length) return;
   const item = state.notifDistAntrean.shift();
   state.notifDistAktif = true;
-  let judul, rincian, meta;
+  let judul, rincian, meta, ikon;
   if (item.ringkasan) {
-    judul = item.ringkasan + " distribusi lain berhasil diterima";
+    judul = item.ringkasan + " pembaruan distribusi lain";
     rincian = "Lihat Riwayat Distribusi untuk rinciannya.";
     meta = "";
+    ikon = '<path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   } else {
-    const rahasia = isRahasia(item) || String(item.sifatSurat || "").toLowerCase() === "rahasia";
-    judul = rahasia ? "Surat rahasia berhasil diterima" : "Surat berhasil diterima";
-    rincian = rahasia ? "Distribusi surat rahasia telah diantar dan diterima."
-      : (item.judulSurat || item.nomorSurat || "Surat") +
-        (item.namaPenerima ? " — diterima " + item.namaPenerima : "") +
-        (item.instansiPenerima ? " · " + item.instansiPenerima : "");
-    meta = [rahasia ? "" : item.nomorSurat,
-      item.updatedAt ? waktuIndo(item.updatedAt) : (item.tanggal ? tglSingkat(item.tanggal) : "")]
+    const baris = item.baris || {};
+    const rahasia = isRahasia(baris) ||
+      String(baris.sifatSurat || "").trim().toLowerCase() === "rahasia";
+    const jenis = jenisNotifDist(item.statusBaru, item.baru);
+    judul = rahasia ? jenis.replace(/^Surat/, "Surat rahasia")
+      .replace(/^Distribusi surat/, "Distribusi surat rahasia")
+      .replace(/^Pembaruan distribusi surat/, "Pembaruan distribusi surat rahasia")
+      : jenis;
+    if (rahasia) {
+      rincian = "Ada pembaruan distribusi surat rahasia.";
+    } else {
+      const kataPenerima = item.statusBaru === "diterima" || item.statusBaru === "selesai"
+        ? "diterima " : item.statusBaru === "terkirim" ? "menuju " : "untuk ";
+      rincian = (baris.judulSurat || baris.nomorSurat || "Surat") +
+        (baris.namaPenerima ? " — " + kataPenerima + baris.namaPenerima : "") +
+        (baris.instansiPenerima ? " · " + baris.instansiPenerima : "");
+    }
+    const statusMeta = item.statusSebelumnya
+      ? labelStatusNotifDist(item.statusSebelumnya) + " → " +
+        labelStatusNotifDist(item.statusBaru)
+      : "Status: " + labelStatusNotifDist(item.statusBaru);
+    const waktu = baris.updatedAt || baris.createdAt
+      ? waktuIndo(baris.updatedAt || baris.createdAt)
+      : (baris.tanggal ? tglSingkat(baris.tanggal) : "");
+    meta = [rahasia ? "" : baris.nomorSurat, statusMeta, waktu]
       .filter(Boolean).join(" · ");
+    ikon = item.statusBaru === "diterima" || item.statusBaru === "selesai"
+      ? '<path d="m4 12.5 5 5L20 6.5"/>'
+      : item.statusBaru === "terkirim"
+        ? '<path d="m21 3-9.5 9.5"/><path d="M21 3 14 21l-2.5-8.5L3 10z"/>'
+        : '<path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   }
   wadah.innerHTML = '<div class="notif-dist-kartu" role="status">' +
-    '<span class="notif-dist-ikon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5"/></svg></span>' +
+    '<span class="notif-dist-ikon" aria-hidden="true"><svg viewBox="0 0 24 24">' + ikon + "</svg></span>" +
     '<span class="notif-dist-teks"><strong>' + esc(judul) + "</strong>" +
     "<span>" + esc(rincian) + "</span>" +
     (meta ? '<small>' + esc(meta) + "</small>" : "") + "</span>" +
@@ -1875,8 +1972,9 @@ async function loadPublik(opsi) {
 }
 /* Real-time: perbarui diam-diam tiap 45 detik saat tab terlihat dan
    setiap kali pengguna kembali ke tab, tanpa memuat ulang halaman.
-   Polling ini juga yang mendeteksi distribusi baru diterima untuk
-   banner notifikasi di atas landing page (dan di APK). */
+   Polling ini juga yang mendeteksi setiap pembaruan distribusi
+   (baru tercatat/terkirim dan perubahan status) untuk banner
+   notifikasi di atas landing page (dan di APK). */
 setInterval(() => {
   if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
   /* Agenda digeser 20 detik agar tidak berebut jaringan/CPU dengan
