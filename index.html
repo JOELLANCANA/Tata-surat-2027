@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227n">
+<link rel="stylesheet" href="assets/style.css?v=20261227o">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -42,23 +42,26 @@
           <p class="hero-pill"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt=""> Sub Bagian Umum dan Rumah Tangga - Tata Usaha &amp; Kearsipan</p>
           <h1 id="heroJudul">Manajemen Tata Persuratan dan Agenda Kegiatan</h1>
           <p class="hero-sub" id="heroSubjudul">Pencatatan surat masuk dan surat keluar, distribusi, arsip per bulan, serta pengumuman resmi — tertata rapi dalam satu layanan yang bersih dan mudah ditelusuri.</p>
-          <div class="hero-cta"><a class="btn btn-primary" href="#rekap-tahunan">Rekap Tahunan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
-          <div class="tahun-bar">
-            <label class="tahun-pilih">Tahun arsip
-              <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
-            </label>
-            <span class="badge beige" data-tahun-status></span>
-            <span class="muted small">Yang tampil otomatis adalah tahun berjalan; arsip tahun sebelumnya tetap dapat dibuka penuh lewat pemilih ini.</span>
-          </div>
-          <p class="muted small statistik-tahun-info" id="statistikTahunInfo"></p>
-          <div class="stats" id="heroStats" aria-live="polite"></div>
-          <p class="muted small" id="bulanIniInfo"></p>
-          <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
         </div>
         <figure class="hero-photo hero-slide" id="heroSlide" hidden><div class="hero-slide-track" id="heroSlideTrack"></div><figcaption id="heroCaption" hidden></figcaption><div class="hero-dots" id="heroDots"></div></figure>
         <script>/* Foto unggahan admin dari cache tampil seketika; tanpa cache tidak ada foto bawaan yang berkedip. */
         (function(){try{var c=JSON.parse(localStorage.getItem("tatasurat_foto_landing_v1")||"null");var hero=c&&Array.isArray(c.hero)?c.hero.filter(function(f){return f&&/^https:\/\//.test(f.url||"")}):[];if(!hero.length)return;var fig=document.getElementById("heroSlide"),track=document.getElementById("heroSlideTrack"),cap=document.getElementById("heroCaption");hero.forEach(function(f,i){var d=document.createElement("div");d.className="hero-slide-item";var img=document.createElement("img");if(i===0)img.fetchPriority="high";else img.loading="lazy";img.decoding="async";var m=String(f.url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?[^#]*id=|thumbnail\?[^#]*id=)([\w-]+)/);img.src=m?"https://drive.google.com/thumbnail?id="+m[1]+"&sz=w1024":f.url;img.alt=f.keterangan||"";d.appendChild(img);track.appendChild(d)});if(hero[0].keterangan){cap.textContent=hero[0].keterangan;cap.hidden=false}fig.hidden=false;document.getElementById("heroSection").classList.remove("hero-tanpa-foto")}catch(e){}})();
         </script>
+      </section>
+
+      <section class="card section band band-white ringkasan-awal" aria-label="Tahun arsip dan statistik persuratan">
+        <div class="hero-cta ringkasan-cta"><a class="btn btn-primary" href="#rekap-tahunan">Rekap Tahunan</a><a class="btn btn-outline" href="#galeri">Galeri Surat per Bulan</a></div>
+        <div class="tahun-bar">
+          <label class="tahun-pilih">Tahun arsip
+            <select data-tahun-select aria-label="Pilih tahun arsip yang ditampilkan"></select>
+          </label>
+          <span class="badge beige" data-tahun-status></span>
+          <span class="muted small">Yang tampil otomatis adalah tahun berjalan; arsip tahun sebelumnya tetap dapat dibuka penuh lewat pemilih ini.</span>
+        </div>
+        <p class="muted small statistik-tahun-info" id="statistikTahunInfo"></p>
+        <div class="stats" id="heroStats" aria-live="polite"></div>
+        <p class="muted small" id="bulanIniInfo"></p>
+        <p class="muted small sync-line" id="syncInfo">Sinkronisasi terakhir: —</p>
       </section>
 
       <section class="band band-white" aria-labelledby="aksesCepatJudul">
@@ -241,6 +244,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227n"></script>
+<script src="assets/app.js?v=20261227o"></script>
 </body>
 </html>

@@ -643,3 +643,7 @@ perbedaan yang perlu diketahui:
   seksi bawah layar dirender saat mendekat, pencarian di-debounce,
   foto hero w1024. APK v1.4: akselerasi GPU WebView, pra-raster,
   zoom cubit mati, timer dijeda saat aplikasi di latar.
+- Urutan landing (27 Des 2026): Hero paling atas (judul, subjudul,
+  foto unggahan admin), lalu blok tombol Rekap Tahunan/Galeri Surat
+  per Bulan + Tahun arsip + Statistik + bulan ini + sinkronisasi
+  terakhir tepat di bawah Hero, sebelum Akses Cepat dan seksi lain.

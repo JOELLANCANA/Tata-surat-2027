@@ -1200,3 +1200,8 @@ button,a,input,select,textarea{touch-action:manipulation}
   .hero-slide-track{will-change:transform}
   .reveal-init{opacity:1;transform:none}
 }
+
+/* Ringkasan tahun arsip & statistik tepat di bawah Hero */
+.ringkasan-awal{margin-top:0}
+.ringkasan-awal .ringkasan-cta{margin-top:0}
+.ringkasan-awal .stats{max-width:720px}
