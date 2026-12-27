@@ -94,6 +94,11 @@ const state = {
   namaRole: SESI_AWAL.namaRole,
   publik: null,
   riwayatTab: "masuk",
+  riwayatKategori: "",  // filter kategori topik surat (landing)
+  kategoriBulan: {},    // ym -> {masuk:{kat:n}, keluar:{kat:n}} statistik kategori
+  notifRiwayat: [],     // pembaruan distribusi terdeteksi (panel lonceng)
+  notifBelumDibaca: 0,  // badge ikon lonceng
+  notifTerbaru: [],     // distribusi terakhir bulan berjalan (isi panel)
   calCursor: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   dashView: "ringkasan",
   cache: {},           // collection -> rows (dashboard)
@@ -143,6 +148,85 @@ const state = {
    surat keluar, distribusi, SK); selebihnya lewat tombol Next/Prev.
    Dashboard admin tidak memakai batas ini (arsipnya tetap lengkap). */
 const BARIS_PER_HALAMAN = 3;
+
+/* ---------- Kategori topik surat (filter + statistik landing) ----------
+   Kategori ditentukan dari kata kunci perihal, urutan dari yang paling
+   spesifik. Daftar dan polanya disusun dari perihal nyata tahun 2026
+   (3.073 masuk + 606 keluar): keringanan UKT terbanyak, lalu perbaikan,
+   gedung/aula, dana, rekomendasi, dan seterusnya. Satu surat masuk ke
+   satu kategori pertama yang cocok agar statistik tidak dobel. Surat
+   Rahasia tidak dikategorikan di permukaan publik (null) agar topiknya
+   tidak bocor lewat filter/statistik. */
+const KATEGORI_SURAT = [
+  ["ukt", "Keringanan UKT & Beasiswa", /keringanan|keriganan|pengurangan ukt|\bukt\b|beasiswa|slip spp|\bspp\b/],
+  ["perbaikan", "Permintaan Perbaikan", /perbaikan|rehabilitasi|renovasi|pemeliharaan|perawatan|kerusakan|\brusak\b|pergantian|service|servis/],
+  ["dana", "Permohonan Dana", /(permohonan|pengajuan|permintaan|mohon|pencairan|bantuan).{0,45}(dana|hibah)|dana (kegiatan|operasional|bantuan)/],
+  ["gedung", "Izin Penggunaan/Pemakaian Gedung", /(izin|ijin|permohonan|penggunaan|pemakaian|peminjaman|pinjam|mohon).{0,55}(gedung|aula|ruang|ruangan|auditorium|lapangan|balai|tempat|masjid|venue)/],
+  ["rekomendasi", "Izin Rekomendasi", /rekomendasi/],
+  ["kendaraan", "Kendaraan & Fasilitas", /mobil dinas|kendaraan|transportasi|pemakaian mobil|peminjaman mobil|fasilitas/],
+  ["barang", "Barang & Pengadaan", /permintaan barang|pengadaan|\batk\b|inventaris|\bbmn\b|aset|permohonan barang|permintaan blangko/],
+  ["undangan", "Undangan & Audiensi", /undangan|undnagan|mengundang|audiensi/],
+  ["tugas", "Surat Tugas & Perjalanan Dinas", /surat tugas|penugasan|perjalanan dinas|tugas belajar|\bsppd\b|\bspd\b|\bst dan\b|mohon st\b/],
+  ["akademik", "Akademik & Mahasiswa", /ijazah|transkrip|pindah kuliah|mahasiswa|pddikti|wisuda|gelar|penelitian|seminar|ujian|sidang|skripsi|tesis|disertasi|kurikulum|magang|\bkkn\b|akademik|blangko|izin belajar|kuliah/],
+  ["kepegawaian", "Kepegawaian", /pangkat|jabatan|pegawai|dosen|\basn\b|\bpns\b|\bcpns\b|mutasi|pensiun|cuti|\bplh\b|\bspk\b|lembur|hukdis|disiplin|kenaikan|pengangkatan|pemberhentian/],
+  ["keuangan", "Keuangan & Anggaran", /anggaran|rka-kl|keuangan|pembayaran|pengembalian|pajak|honor|gaji|tunjangan|bendahara|pencairan/],
+  ["kerjasama", "Kerja Sama & MoU", /kerja ?sama|\bmou\b|nota kesepahaman|kemitraan/],
+  ["laporan", "Laporan, Edaran & Pemberitahuan", /laporan|edaran|pemberitahuan|pengumuman|penyampaian/],
+  ["keterangan", "Keterangan, Pernyataan & Pengantar", /surat keterangan|surat pernyataan|surat pengantar|\bsptjm\b|pengantar|pernyataan|keterangan/],
+  ["lamaran", "Lamaran Pekerjaan", /lamaran/],
+  ["izin", "Perizinan Lainnya", /\bizin\b|\bijin\b|perizinan/],
+  ["permohonan", "Permohonan Lainnya", /permohonan|permintaan|mohon|pengajuan|usulan/],
+  ["lainnya", "Lainnya", null]
+];
+const LABEL_KATEGORI = {};
+KATEGORI_SURAT.forEach(k => { LABEL_KATEGORI[k[0]] = k[1]; });
+function kategoriSurat(r, publik) {
+  if (!r) return "lainnya";
+  if (publik !== false && isRahasia(r)) return null;
+  const perihal = String(r.perihal || r.judulSurat || "").toLowerCase();
+  for (const k of KATEGORI_SURAT) {
+    if (k[2] && k[2].test(perihal)) return k[0];
+  }
+  return "lainnya";
+}
+function hitungKategoriRows(rows) {
+  const hasil = {};
+  (rows || []).forEach(r => {
+    const kat = kategoriSurat(r, true);
+    if (kat) hasil[kat] = (hasil[kat] || 0) + 1;
+  });
+  return hasil;
+}
+const CACHE_KATEGORI_KEY = "tatasurat_kategori_bulan_v1";
+function catatKategoriBulan(ym, masukRows, keluarRows) {
+  if (!/^\d{4}-\d{2}$/.test(ym || "")) return;
+  state.kategoriBulan[ym] = {
+    masuk: hitungKategoriRows(masukRows),
+    keluar: hitungKategoriRows(keluarRows),
+    waktu: Date.now()
+  };
+  simpanCacheKategori();
+}
+function muatCacheKategori() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KATEGORI_KEY) || "null");
+    if (!c || !c.data || Date.now() - c.waktu > 7 * 24 * 60 * 60 * 1000) return;
+    Object.keys(c.data).forEach(ym => {
+      if (!state.kategoriBulan[ym]) state.kategoriBulan[ym] = c.data[ym];
+    });
+  } catch (e) { /* abaikan */ }
+}
+function simpanCacheKategori() {
+  try {
+    localStorage.setItem(CACHE_KATEGORI_KEY,
+      JSON.stringify({ waktu: Date.now(), data: state.kategoriBulan }));
+  } catch (e) { /* kuota penuh: abaikan */ }
+}
+function opsiKategoriHtml(terpilih) {
+  return '<option value="">Semua kategori</option>' + KATEGORI_SURAT.map(k =>
+    '<option value="' + k[0] + '"' + (k[0] === terpilih ? " selected" : "") + ">" +
+    esc(k[1]) + "</option>").join("");
+}
 const CACHE_PUBLIK_KEY = "tatasurat_publik_v3";
 
 /* ---------- Util ---------- */
@@ -239,7 +323,7 @@ function gantiTahun(th, opsi) {
   isiPemilihTahun();
   sinkronBulanLanding();
   if (state.publik) isiDropdownSk(state.publik.arsipSk || []);
-  renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderSkPublik();
+  renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderSkPublik(); renderStatistikKategori();
   if (!opsi || !opsi.tanpaMuat) {
     if (!$("#landing").hidden) loadPublik();
   }
@@ -318,6 +402,7 @@ function deteksiNotifikasiDistribusi(rows, bulanDist) {
   const snapshotBaru = snapshotNotifDist(rows);
   /* Garis dasar: muatan pertama bulan berjalan (termasuk pergantian
      bulan saat halaman tetap terbuka) tidak dinotifikasikan. */
+  catatDistribusiTerbaru(rows);
   if (!state.notifDistBaseline || state.notifDistBulan !== bulanDist) {
     state.notifDistBaseline = true;
     state.notifDistBulan = bulanDist;
@@ -372,19 +457,19 @@ function deteksiNotifikasiDistribusi(rows, bulanDist) {
   });
   state.notifDistSnapshot = snapshotBaru;
   if (!peristiwa.length) return [];
-  /* Antre maksimal 5 banner; sisanya diringkas satu banner. */
+  /* Antre maksimal 5 banner; sisanya diringkas satu banner. Semua
+     peristiwa juga dicatat ke riwayat panel lonceng + badge. */
   const tampil = peristiwa.slice(0, 5);
   state.notifDistAntrean.push.apply(state.notifDistAntrean, tampil);
   if (peristiwa.length > tampil.length)
     state.notifDistAntrean.push({ ringkasan: peristiwa.length - tampil.length });
+  catatRiwayatNotifikasi(peristiwa);
   tampilNotifikasiDistribusi();
   return peristiwa;
 }
-function tampilNotifikasiDistribusi() {
-  const wadah = $("#notifDistribusi");
-  if (!wadah || state.notifDistAktif || !state.notifDistAntrean.length) return;
-  const item = state.notifDistAntrean.shift();
-  state.notifDistAktif = true;
+/* Format satu peristiwa notifikasi (dipakai banner + panel lonceng).
+   Surat Rahasia tersamar penuh: tanpa perihal/nomor/penerima. */
+function formatNotifDist(item) {
   let judul, rincian, meta, ikon;
   if (item.ringkasan) {
     judul = item.ringkasan + " pembaruan distribusi lain";
@@ -424,11 +509,133 @@ function tampilNotifikasiDistribusi() {
         ? '<path d="m21 3-9.5 9.5"/><path d="M21 3 14 21l-2.5-8.5L3 10z"/>'
         : '<path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/>';
   }
+  return { judul: judul, rincian: rincian, meta: meta, ikon: ikon };
+}
+/* ---------- Ikon lonceng notifikasi di sudut atas ----------
+   Badge = pembaruan distribusi terdeteksi yang belum dilihat.
+   Ketuk lonceng membuka daftar pembaruan terakhir; banner real-time
+   yang sudah ada tetap berjalan seperti sebelumnya. */
+const CACHE_NOTIF_KEY = "tatasurat_notif_distribusi_v1";
+function simpanCacheNotifikasi() {
+  try {
+    localStorage.setItem(CACHE_NOTIF_KEY, JSON.stringify({
+      riwayat: state.notifRiwayat.slice(0, 30),
+      belumDibaca: state.notifBelumDibaca
+    }));
+  } catch (e) { /* abaikan */ }
+}
+function muatCacheNotifikasi() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_NOTIF_KEY) || "null");
+    if (!c) return;
+    state.notifRiwayat = Array.isArray(c.riwayat) ? c.riwayat.slice(0, 30) : [];
+    state.notifBelumDibaca = Math.max(0, Number(c.belumDibaca) || 0);
+  } catch (e) { /* abaikan */ }
+}
+function renderBadgeNotifikasi() {
+  $$("[data-notif-badge]").forEach(b => {
+    b.hidden = !state.notifBelumDibaca;
+    b.textContent = state.notifBelumDibaca > 99 ? "99+" : String(state.notifBelumDibaca);
+  });
+  $$("[data-btn-notif]").forEach(b => b.setAttribute("aria-label",
+    "Notifikasi pembaruan distribusi" + (state.notifBelumDibaca
+      ? ", " + state.notifBelumDibaca + " belum dilihat" : "")));
+}
+function catatRiwayatNotifikasi(peristiwa) {
+  const kini = new Date().toISOString();
+  peristiwa.forEach(item => {
+    const f = formatNotifDist(item);
+    state.notifRiwayat.unshift({ judul: f.judul, rincian: f.rincian,
+      meta: f.meta, waktu: kini });
+  });
+  state.notifRiwayat = state.notifRiwayat.slice(0, 30);
+  state.notifBelumDibaca += peristiwa.length;
+  simpanCacheNotifikasi();
+  renderBadgeNotifikasi();
+  renderPanelNotifikasi();
+}
+/* Distribusi terakhir bulan berjalan untuk isi panel sebelum ada
+   pembaruan terdeteksi; tidak menambah badge. */
+function catatDistribusiTerbaru(rows) {
+  state.notifTerbaru = (rows || []).slice()
+    .sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")))
+    .slice(0, 8)
+    .map(r => formatNotifDist({ baris: r,
+      statusBaru: statusNotifDist(r), statusSebelumnya: "", baru: false }));
+  renderPanelNotifikasi();
+}
+function renderPanelNotifikasi() {
+  const isi = $("#notifPanelIsi");
+  if (!isi) return;
+  const itemHtml = (n, baru) => '<article class="notif-item' + (baru ? " baru" : "") + '">' +
+    "<strong>" + esc(n.judul) + "</strong><span>" + esc(n.rincian) + "</span>" +
+    (n.meta ? "<small>" + esc(n.meta) + "</small>" : "") +
+    (n.waktu ? "<small>Terdeteksi " + esc(waktuIndo(n.waktu)) + "</small>" : "") +
+    "</article>";
+  let html = "";
+  if (state.notifRiwayat.length) {
+    html += '<p class="notif-panel-sub">Pembaruan terdeteksi</p>' +
+      state.notifRiwayat.slice(0, 15).map((n, i) =>
+        itemHtml(n, i < state.notifBelumDibaca)).join("");
+  }
+  if (state.notifTerbaru.length) {
+    html += '<p class="notif-panel-sub">Distribusi terakhir bulan ini</p>' +
+      state.notifTerbaru.slice(0, 5).map(n => itemHtml(n, false)).join("");
+  }
+  isi.innerHTML = html ||
+    '<p class="muted small">Belum ada pembaruan distribusi yang terdeteksi. ' +
+    "Pembaruan baru akan muncul di sini dan sebagai banner di bagian atas halaman.</p>";
+}
+function pasangNotifikasi() {
+  muatCacheNotifikasi();
+  renderBadgeNotifikasi();
+  renderPanelNotifikasi();
+  const panel = $("#notifPanel");
+  if (!panel) return;
+  const tutup = () => {
+    panel.hidden = true;
+    $$("[data-btn-notif]").forEach(b => b.setAttribute("aria-expanded", "false"));
+  };
+  $$("[data-btn-notif]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const buka = panel.hidden;
+    if (buka) {
+      renderPanelNotifikasi();
+      panel.hidden = false;
+      b.setAttribute("aria-expanded", "true");
+      /* Sudah dilihat: badge dikosongkan setelah panel dibuka. */
+      if (state.notifBelumDibaca) {
+        state.notifBelumDibaca = 0;
+        simpanCacheNotifikasi();
+        renderBadgeNotifikasi();
+      }
+    } else tutup();
+  }));
+  const btnTutup = $("#notifPanelTutup");
+  if (btnTutup) btnTutup.addEventListener("click", tutup);
+  const btnLihat = $("#notifLihatDistribusi");
+  if (btnLihat) btnLihat.addEventListener("click", () => {
+    tutup();
+    if (!$("#dashboard").hidden) renderDashView("arsip-distribusi");
+    else tampilkanTampilan("distribusi", "distribusi-publik");
+  });
+  document.addEventListener("click", e => {
+    if (!panel.hidden && !panel.contains(e.target) &&
+        !e.target.closest("[data-btn-notif]")) tutup();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") tutup(); });
+}
+function tampilNotifikasiDistribusi() {
+  const wadah = $("#notifDistribusi");
+  if (!wadah || state.notifDistAktif || !state.notifDistAntrean.length) return;
+  const item = state.notifDistAntrean.shift();
+  state.notifDistAktif = true;
+  const f = formatNotifDist(item);
   wadah.innerHTML = '<div class="notif-dist-kartu" role="status">' +
-    '<span class="notif-dist-ikon" aria-hidden="true"><svg viewBox="0 0 24 24">' + ikon + "</svg></span>" +
-    '<span class="notif-dist-teks"><strong>' + esc(judul) + "</strong>" +
-    "<span>" + esc(rincian) + "</span>" +
-    (meta ? '<small>' + esc(meta) + "</small>" : "") + "</span>" +
+    '<span class="notif-dist-ikon" aria-hidden="true"><svg viewBox="0 0 24 24">' + f.ikon + "</svg></span>" +
+    '<span class="notif-dist-teks"><strong>' + esc(f.judul) + "</strong>" +
+    "<span>" + esc(f.rincian) + "</span>" +
+    (f.meta ? '<small>' + esc(f.meta) + "</small>" : "") + "</span>" +
     '<button type="button" class="notif-dist-tutup" aria-label="Tutup notifikasi">×</button></div>';
   const tutup = () => {
     clearTimeout(state.notifDistTimer);
@@ -965,15 +1172,54 @@ document.addEventListener("click", e => {
   const el = $(seksi); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 function isRahasia(r) { return String(r.sifat || "").toLowerCase() === "rahasia"; }
+function renderChipKategoriRiwayat(rowsTab, masuk) {
+  const wadah = $("#riwayatKategoriChips");
+  if (!wadah) return;
+  const hitung = hitungKategoriRows(rowsTab);
+  const ada = KATEGORI_SURAT.filter(k => hitung[k[0]]);
+  wadah.innerHTML = '<button type="button" class="kategori-chip' +
+    (!state.riwayatKategori ? " aktif" : "") + '" data-kategori-chip="">Semua · ' +
+    rowsTab.length.toLocaleString("id-ID") + "</button>" +
+    ada.map(k => '<button type="button" class="kategori-chip' +
+      (state.riwayatKategori === k[0] ? " aktif" : "") +
+      '" data-kategori-chip="' + k[0] + '">' + esc(k[1]) + " · " +
+      hitung[k[0]].toLocaleString("id-ID") + "</button>").join("");
+  $$("#riwayatKategoriChips [data-kategori-chip]").forEach(b =>
+    b.addEventListener("click", () => setKategoriRiwayat(b.dataset.kategoriChip)));
+  const sel = $("#riwayatKategori");
+  if (sel) {
+    if (!sel.options.length || sel.options.length < 2)
+      sel.innerHTML = opsiKategoriHtml(state.riwayatKategori);
+    sel.value = state.riwayatKategori;
+  }
+}
+function setKategoriRiwayat(kat) {
+  state.riwayatKategori = kat || "";
+  state.halaman.riwayat = 1;
+  renderRiwayat();
+}
 function renderRiwayat() {
   const data = state.publik; if (!data) return;
   const cari = ($("#riwayatCari").value || "").toLowerCase();
   const masuk = state.riwayatTab === "masuk";
-  let rows = ((masuk ? data.suratMasuk : data.suratKeluar) || []).slice()
+  const semuaTab = ((masuk ? data.suratMasuk : data.suratKeluar) || []).slice()
     .sort((a, b) => String((masuk ? (b.tanggalTerima || b.tanggalSurat) : b.tanggalSurat) || "")
       .localeCompare(String((masuk ? (a.tanggalTerima || a.tanggalSurat) : a.tanggalSurat) || "")));
+  renderChipKategoriRiwayat(semuaTab, masuk);
+  let rows = semuaTab;
+  if (state.riwayatKategori)
+    rows = rows.filter(r => kategoriSurat(r, true) === state.riwayatKategori);
   if (cari) rows = rows.filter(r => !isRahasia(r) && Object.values(r).join(" ").toLowerCase().includes(cari));
-  if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat pada ' + esc(namaBulanYm(($("#riwayatBulan") || {}).value || "")) + '.</div>'; return; }
+  const infoKat = $("#riwayatKategoriInfo");
+  if (infoKat) infoKat.textContent = state.riwayatKategori
+    ? "Filter kategori: " + LABEL_KATEGORI[state.riwayatKategori] + " — " +
+      rows.length.toLocaleString("id-ID") + " surat " + (masuk ? "masuk" : "keluar") +
+      " pada " + namaBulanYm(($("#riwayatBulan") || {}).value || "") +
+      ". Ganti bulan untuk melihat kategori ini di bulan lain."
+    : "";
+  if (!rows.length) { $("#riwayatList").innerHTML = '<div class="empty">Tidak ada surat' +
+    (state.riwayatKategori ? " kategori " + esc(LABEL_KATEGORI[state.riwayatKategori]) : "") +
+    ' pada ' + esc(namaBulanYm(($("#riwayatBulan") || {}).value || "")) + '.</div>'; return; }
   const head = "<tr><th>Tgl</th><th>Perihal</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Status</th></tr>";
   const batas = batasiBaris(rows, "riwayat", cari);
   const body = batas.tampil.map(r => {
@@ -983,11 +1229,90 @@ function renderRiwayat() {
     const lamp = r.lampiranUrl ? ' · <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "";
     const pihak = masuk ? r.pengirim : r.tujuan;
     const untuk = masuk && r.ditujukan ? "<span class='meta-baris muted small'>untuk: " + esc(r.ditujukan) + "</span>" : "";
-    return '<tr><td class="sel-tgl" data-label="Tanggal">' + tglHtml + '</td><td class="sel-utama" data-label="Perihal"><strong>' + esc(r.perihal) + "</strong><span class='meta-baris muted small mono'>" + esc(r.nomorSurat) + "</span>" + lamp +
+    const kat = kategoriSurat(r, true);
+    return '<tr><td class="sel-tgl" data-label="Tanggal">' + tglHtml + '</td><td class="sel-utama" data-label="Perihal"><strong>' + esc(r.perihal) + "</strong><span class='meta-baris muted small mono'>" + esc(r.nomorSurat) + "</span>" +
+      (kat ? "<span class='meta-baris'><span class='badge kategori-badge'>" + esc(LABEL_KATEGORI[kat]) + "</span></span>" : "") + lamp +
       '</td><td class="sel-pihak" data-label="' + (masuk ? "Pengirim" : "Tujuan") + '">' + esc(pihak) + untuk + '</td><td class="sel-status" data-label="Status">' + badgeStatus(r.status) +
       (r.sifat && r.sifat !== "Biasa" ? "<br><span class='badge amber'>" + esc(r.sifat) + "</span>" : "") + "</td></tr>";
   }).join("");
   $("#riwayatList").innerHTML = "<table class=\"publik-table\"><thead>" + head + "</thead><tbody>" + body + "</tbody></table>" + tombolTampilSemua("riwayat", batas, rows.length);
+}
+/* Tabel statistik surat per kategori tahun terpilih di beranda.
+   Angka per bulan dikumpulkan dari muatan publicData yang sudah
+   berjalan (bulan terpilih + pelengkapan ringkasan di latar) lalu
+   di-cache di perangkat; tabel terisi progresif tanpa panggilan
+   tambahan. Baris kategori diketuk untuk memfilter Riwayat. */
+function renderStatistikKategori() {
+  const el = $("#statistikKategoriIsi");
+  if (!el) return;
+  const th = state.tahunTerpilih;
+  const bulanTahun = bulanDalamTahun(th);
+  const bulanAda = bulanTahun.filter(ym => state.kategoriBulan[ym]);
+  const totalKat = {};
+  bulanAda.forEach(ym => {
+    const b = state.kategoriBulan[ym] || {};
+    KATEGORI_SURAT.forEach(k => {
+      if (!totalKat[k[0]]) totalKat[k[0]] = { masuk: 0, keluar: 0 };
+      totalKat[k[0]].masuk += (b.masuk || {})[k[0]] || 0;
+      totalKat[k[0]].keluar += (b.keluar || {})[k[0]] || 0;
+    });
+  });
+  const baris = KATEGORI_SURAT.map(k => ({ id: k[0], label: k[1],
+    masuk: totalKat[k[0]].masuk, keluar: totalKat[k[0]].keluar,
+    total: totalKat[k[0]].masuk + totalKat[k[0]].keluar }))
+    .filter(r => r.total > 0)
+    .sort((a, b) => b.total - a.total);
+  const totMasuk = baris.reduce((a, r) => a + r.masuk, 0);
+  const totKeluar = baris.reduce((a, r) => a + r.keluar, 0);
+  const totSemua = totMasuk + totKeluar;
+  if (!baris.length) {
+    el.innerHTML = '<p class="muted">Statistik kategori tahun ' + th +
+      " sedang dimuat dari server…</p>";
+    return;
+  }
+  const persen = n => totSemua ? (n / totSemua * 100).toLocaleString("id-ID",
+    { maximumFractionDigits: 1 }) + "%" : "—";
+  const lengkap = bulanAda.length >= bulanTahun.length;
+  el.innerHTML =
+    '<div class="table-wrap kategori-wrap"><table class="kategori-table">' +
+    "<thead><tr><th>Kategori</th><th>Masuk</th><th>Keluar</th><th>Total</th><th>%</th></tr></thead><tbody>" +
+    baris.map(r => '<tr class="kategori-baris' +
+      (state.riwayatKategori === r.id ? " aktif" : "") +
+      '" data-kategori-statistik="' + r.id + '" tabindex="0" role="button" ' +
+      'aria-label="Filter riwayat kategori ' + esc(r.label) + '">' +
+      '<td class="sel-kategori" data-label="Kategori"><strong>' + esc(r.label) + "</strong></td>" +
+      '<td data-label="Masuk">' + r.masuk.toLocaleString("id-ID") + "</td>" +
+      '<td data-label="Keluar">' + r.keluar.toLocaleString("id-ID") + "</td>" +
+      '<td data-label="Total"><strong>' + r.total.toLocaleString("id-ID") + "</strong></td>" +
+      '<td data-label="%">' + persen(r.total) + "</td></tr>").join("") +
+    '<tr class="kategori-total"><td class="sel-kategori" data-label="Kategori"><strong>Total terkategori</strong></td>' +
+    '<td data-label="Masuk"><strong>' + totMasuk.toLocaleString("id-ID") + "</strong></td>" +
+    '<td data-label="Keluar"><strong>' + totKeluar.toLocaleString("id-ID") + "</strong></td>" +
+    '<td data-label="Total"><strong>' + totSemua.toLocaleString("id-ID") + "</strong></td>" +
+    '<td data-label="%"><strong>100%</strong></td></tr>' +
+    "</tbody></table></div>" +
+    '<p class="muted small">' + (lengkap
+      ? "Berdasarkan seluruh surat masuk dan keluar tahun " + th + "."
+      : "Berdasarkan " + bulanAda.length + " dari " + bulanTahun.length +
+        " bulan tahun " + th + "; bulan lain dilengkapi otomatis di latar.") +
+    " Ketuk baris kategori untuk memfilter Riwayat Surat.</p>";
+  $$("#statistikKategoriIsi [data-kategori-statistik]").forEach(tr => {
+    const terapkan = () => {
+      const kat = tr.dataset.kategoriStatistik;
+      const r = baris.find(x => x.id === kat);
+      /* Pindah tab bila kategori ini kosong di tab aktif tetapi ada di tab lain. */
+      if (r && ((state.riwayatTab === "masuk" && !r.masuk && r.keluar) ||
+                (state.riwayatTab === "keluar" && !r.keluar && r.masuk)))
+        setRiwayatTab(state.riwayatTab === "masuk" ? "keluar" : "masuk");
+      setKategoriRiwayat(kat);
+      renderStatistikKategori();
+      tampilkanTampilan("riwayat", "riwayat");
+    };
+    tr.addEventListener("click", terapkan);
+    tr.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); terapkan(); }
+    });
+  });
 }
 function setRiwayatTab(tab) {
   state.riwayatTab = tab; state.halaman.riwayat = 1;
@@ -1539,16 +1864,20 @@ function simpanCacheRingkasan() {
 async function lengkapiRingkasanBulan() {
   if (DEMO) return;
   const th = state.tahunTerpilih;
-  if (state.ringkasanCakupanTahun[String(th)]) return;
+  if (state.ringkasanCakupanTahun[String(th)] &&
+      bulanDalamTahun(th).every(ym => state.kategoriBulan[ym])) return;
   if (state.melengkapiRingkasan) { state.lengkapiBerikut = th; return; }
   state.melengkapiRingkasan = true;
-  const segarkan = () => { isiDropdownBulan(); renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderArsipTercatat(); };
+  const segarkan = () => { isiDropdownBulan(); renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderArsipTercatat(); renderStatistikKategori(); };
   try {
     const waktuCache = muatCacheRingkasan(true);
     segarkan();
     const belumLengkap = ym => {
       const r = state.ringkasanBulan[ym] || {};
-      return r.masuk == null || r.keluar == null || r.distribusi == null;
+      /* Bulan juga dilengkapi bila statistik kategorinya belum ada,
+         agar tabel kategori tahunan terisi penuh dari muatan yang sama. */
+      return r.masuk == null || r.keluar == null || r.distribusi == null ||
+        !state.kategoriBulan[ym];
     };
     let target = bulanDalamTahun(th).filter(belumLengkap);
     if (!target.length && waktuCache && Date.now() - waktuCache > RINGKASAN_SEGAR_MS) {
@@ -1570,8 +1899,7 @@ async function lengkapiRingkasanBulan() {
         target = bulanDalamTahun(th).filter(ym => ym !== state.publikBulan);
       }
     }
-    for (let percobaan = 0; percobaan < 2 && target.length &&
-         !state.ringkasanCakupanTahun[String(th)]; percobaan++) {
+    for (let percobaan = 0; percobaan < 2 && target.length; percobaan++) {
       if (percobaan) await new Promise(res => setTimeout(res, 1500));
       /* Dua bulan sekali jalan dengan jeda: 11 permintaan besar paralel
          membuat ponsel/APK macet (jaringan + parse JSON + render serentak). */
@@ -1580,6 +1908,7 @@ async function lengkapiRingkasanBulan() {
         await Promise.all(target.slice(i, i + 2).map(async ym => {
           try {
             const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
+            catatKategoriBulan(ym, data.suratMasuk || [], data.suratKeluar || []);
             serapDataTahun(data);
             if (!serapRingkasanBackend(data.ringkasanBulan)) {
               catatRingkasan(ym, (data.suratMasuk || []).length, (data.suratKeluar || []).length,
@@ -1875,6 +2204,7 @@ function terapkanPublik(data, bulan, bulanDist, tahun) {
   serapRingkasanBackend(data.ringkasanBulan);
   (data.arsipSk || []).forEach(r => catatTahunTersedia(String(r.tanggalSk || "").slice(0, 4)));
   catatRingkasan(bulan, (data.suratMasuk || []).length, (data.suratKeluar || []).length, bulanDist === bulan ? (data.distribusi || []).length : null);
+  catatKategoriBulan(bulan, data.suratMasuk || [], data.suratKeluar || []);
   if (bulanDist !== bulan) catatRingkasan(bulanDist, null, null, (data.distribusi || []).length);
   isiPemilihTahun();
   isiDropdownBulan();
@@ -1916,7 +2246,7 @@ function terapkanPublik(data, bulan, bulanDist, tahun) {
     nMasuk.toLocaleString("id-ID") + " masuk · " + nKeluar.toLocaleString("id-ID") + " keluar · " +
     nDist.toLocaleString("id-ID") + " distribusi.";
   renderArsipTercatat();
-  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri(); renderRekapPublik();
+  renderPengumumanPublik(); renderRiwayat(); renderDistribusiPublik(); renderSkPublik(); renderGaleri(); renderRekapPublik(); renderStatistikKategori();
 }
 async function loadPublik(opsi) {
   const senyap = !!(opsi && opsi.senyap);
@@ -1943,7 +2273,12 @@ async function loadPublik(opsi) {
     const data = hasil[0];
     if (hasil[1]) data.distribusi = hasil[1].distribusi || [];
     deteksiNotifikasiDistribusi(data.distribusi || [], bulanDist);
+    const hashPerihal = rows => { let h = 0; (rows || []).forEach(r => {
+      const t = String(r.perihal || "") + "|" + String(r.sifat || "");
+      for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+    }); return h; };
     const sig = JSON.stringify([tahun, bulan, bulanDist, data.statistik, data.statistikTotal, data.daftarTahun,
+      hashPerihal(data.suratMasuk), hashPerihal(data.suratKeluar),
       data.rekapTahunan, data.ringkasanBulan,
       (data.suratMasuk || []).length, (data.suratKeluar || []).length,
       (data.distribusi || []).length, (data.arsipSk || []).length, data.sinkronisasi,
@@ -1971,7 +2306,8 @@ async function loadPublik(opsi) {
     state.muatPublikBerikut = false;
     if (!$("#landing").hidden) { loadPublik({ senyap: true }); return; }
   }
-  if (state.publik && !state.ringkasanCakupanTahun[String(state.tahunTerpilih)]) {
+  if (state.publik && (!state.ringkasanCakupanTahun[String(state.tahunTerpilih)] ||
+      bulanDalamTahun(state.tahunTerpilih).some(ym => !state.kategoriBulan[ym]))) {
     /* Lengkapi jumlah bulan lain tahun terpilih saat peramban senggang
        agar landing tidak melambat (backend baru mengirim sekaligus). */
     const jalan = () => lengkapiRingkasanBulan();
@@ -2767,6 +3103,7 @@ async function viewSurat(main, col) {
     ' <span class="badge beige" id="arsipTahunBadge">' + state.tahunTerpilih + " · " + esc(statusTahun(state.tahunTerpilih)) + "</span></h2>" +
     '<div class="controls">' + kontrolTahunArsipHtml("arsipTahun") +
     '<label>Bulan<select id="arsipBulan" aria-label="Pilih bulan arsip"><option value="">Semua Bulan</option></select></label>' +
+    '<label>Kategori<select id="arsipKategori" aria-label="Kategori topik surat">' + opsiKategoriHtml("") + '</select></label>' +
     '<label class="grow">Cari<input type="search" id="arsipCari" placeholder="Nomor, perihal, pengirim, ditujukan, tanggal…"></label>' +
     '<button class="btn btn-outline btn-sm" id="btnLaporan" type="button">Cetak Laporan</button></div></div>' +
     '<div class="arsip-bulan-chips" id="arsipBulanChips" role="group" aria-label="Arsip per bulan"></div>' +
@@ -2815,8 +3152,10 @@ async function viewSurat(main, col) {
   const renderList = () => {
     const tahun = $("#arsipTahun").value || String(state.tahunTerpilih);
     const bulan = $("#arsipBulan").value, cari = ($("#arsipCari").value || "").toLowerCase();
+    const kategori = ($("#arsipKategori") || {}).value || "";
     let list = semuaRows.filter(r =>
       tahunBaris(r, col) === tahun &&
+      (!kategori || kategoriSurat(r, false) === kategori) &&
       (!bulan || String((masuk ? r.tanggalTerima : r.tanggalSurat) || "").slice(0, 7) === bulan) &&
       (!cari || (Object.values(r).join(" ") + " " + tglIndo(r.tanggalSurat) + " " +
         tglIndo(r.tanggalTerima) + " " + tglIndo(r.tanggalKirim)).toLowerCase().includes(cari)))
@@ -2825,6 +3164,7 @@ async function viewSurat(main, col) {
     const info = $("#arsipInfo");
     const sudahDist = list.filter(r => distribusiUntukSurat(r, state.cache.distribusi || [], state.cache.surat_distribusi || []).length).length;
     if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " " + judul.toLowerCase() +
+      (kategori ? " kategori " + LABEL_KATEGORI[kategori] : "") +
       (bulan ? " · " + namaBulanYm(bulan) : " tahun " + tahun + " (semua bulan)") +
       " · sudah terdistribusi " + sudahDist.toLocaleString("id-ID") +
       " · belum " + (list.length - sudahDist).toLocaleString("id-ID") + " · terbaru lebih dulu.";
@@ -2870,6 +3210,8 @@ async function viewSurat(main, col) {
   });
   $("#arsipBulan").addEventListener("change", e => pilihBulanArsip(e.target.value));
   $("#arsipCari").addEventListener("input", renderList);
+  const selArsipKategori = $("#arsipKategori");
+  if (selArsipKategori) selArsipKategori.addEventListener("change", renderList);
   renderChipBulan(); renderList();
 
   if (!editable) return;
@@ -3673,7 +4015,7 @@ function logout(showMsg) {
 /* ---------- App Workspace: beranda + modul/tab terpisah ---------- */
 const PETA_TARGET_VIEW = { top: "beranda", heroSection: "beranda", galeri: "beranda",
   "rekap-tahunan": "beranda", pengumuman: "beranda", "agenda-terdekat": "beranda",
-  "perbandingan-tahun": "beranda", informasi: "beranda", riwayat: "riwayat", "distribusi-publik": "distribusi",
+  "perbandingan-tahun": "beranda", informasi: "beranda", "statistik-kategori": "beranda", riwayat: "riwayat", "distribusi-publik": "distribusi",
   "arsip-sk": "arsip-sk", agenda: "agenda" };
 const JUDUL_VIEW = { beranda: "Beranda", riwayat: "Riwayat Surat",
   distribusi: "Distribusi Surat", "arsip-sk": "Arsip SK", agenda: "Kalender Agenda" };
@@ -3787,12 +4129,15 @@ function init() {
      1 Januari), bulan berjalan di dalamnya. */
   /* Angka bulan terakhir yang diketahui tampil seketika dari cache,
      sebelum data segar tiba dari server. */
-  if (!DEMO) muatCacheRingkasan(false);
+  if (!DEMO) { muatCacheRingkasan(false); muatCacheKategori(); }
   isiPemilihTahun();
   isiDropdownBulan();
   $("#riwayatBulan").value = bulanBawaanTahun(state.tahunTerpilih);
   $("#distribusiBulan").value = bulanBawaanTahun(state.tahunTerpilih);
-  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols(); renderStatistikTahun(); renderRekapPublik();
+  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols(); renderStatistikTahun(); renderRekapPublik(); renderStatistikKategori();
+  const selKategoriRiwayat = $("#riwayatKategori");
+  if (selKategoriRiwayat) selKategoriRiwayat.innerHTML = opsiKategoriHtml(state.riwayatKategori);
+  pasangNotifikasi();
   /* Foto unggahan terakhir dari cache perangkat tampil seketika;
      tanpa cache tidak ada foto bawaan yang muncul sekilas. */
   const cacheFoto = bacaCacheFotoLanding();
@@ -3870,6 +4215,7 @@ function init() {
   $("#distribusiBulan").addEventListener("change", () => { state.halaman.distribusi = 1; loadPublik(); });
   const tundaCari = (fn) => { let t = null; return () => { clearTimeout(t); t = setTimeout(fn, 180); }; };
   $("#riwayatCari").addEventListener("input", tundaCari(() => { state.halaman.riwayat = 1; renderRiwayat(); }));
+  if (selKategoriRiwayat) selKategoriRiwayat.addEventListener("change", () => setKategoriRiwayat(selKategoriRiwayat.value));
   $("#distribusiCari").addEventListener("input", tundaCari(() => { state.halaman.distribusi = 1; renderDistribusiPublik(); }));
   ["skCari", "skBulan", "skKategori"].forEach(id => $("#" + id).addEventListener("input", tundaCari(() => { state.halaman.sk = 1; state.skTerbuka = ""; renderSkPublik(); })));
   /* Tahun SK adalah saringan lokal Arsip SK (bawaan mengikuti pemilih

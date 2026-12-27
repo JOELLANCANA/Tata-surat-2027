@@ -1508,3 +1508,89 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 
 /* Perbandingan Antar Tahun di bekas posisi Informasi Layanan */
 #perbandingan-tahun .info-photo{margin-top:1rem}
+
+/* ===== Filter kategori surat + tabel statistik kategori (27 Des 2026) ===== */
+.kategori-chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+.kategori-chips::-webkit-scrollbar{display:none}
+.kategori-chip{flex:none;scroll-snap-align:start;min-height:40px;padding:8px 14px;
+  border-radius:999px;border:1px solid #e3d3a8;cursor:pointer;font:inherit;
+  font-size:13px;font-weight:700;color:var(--uin-hijau-tua,#004d2e);
+  background:linear-gradient(180deg,#fff,#faf3e0);
+  box-shadow:0 2px 6px rgba(0,60,35,.10),inset 0 1px 0 #fff}
+.kategori-chip.aktif{background:linear-gradient(180deg,#0a8a44,#007a3d);color:#fff;
+  border-color:var(--uin-emas,#c9a227);
+  box-shadow:0 3px 10px rgba(0,77,46,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+.kategori-chip:active{transform:scale(.97)}
+.kategori-badge{background:#eef6ea;color:var(--uin-hijau-tua,#004d2e);
+  border:1px solid #cfe3c8;font-size:12px}
+.kategori-wrap{border-radius:16px;border:1px solid #e3d3a8;overflow:hidden;
+  box-shadow:0 3px 12px rgba(0,77,46,.10),inset 0 1px 0 #fff}
+.kategori-table{width:100%;border-collapse:collapse;background:#fffdf7}
+.kategori-table th{background:linear-gradient(180deg,#0a8a44,#007a3d);color:#fff;
+  font-size:13px;text-align:right;padding:10px 12px}
+.kategori-table th:first-child{text-align:left}
+.kategori-table td{padding:9px 12px;font-size:14px;text-align:right;
+  border-top:1px solid #f0e6cb}
+.kategori-table td.sel-kategori{text-align:left;color:var(--uin-hijau-tua,#004d2e)}
+.kategori-baris{cursor:pointer}
+.kategori-baris:nth-child(even){background:#fbf6e9}
+.kategori-baris:hover,.kategori-baris:focus-visible{background:#eef6ea;outline:none}
+.kategori-baris.aktif{background:#ddefdc;box-shadow:inset 3px 0 0 var(--uin-emas,#c9a227)}
+.kategori-total td{background:#f3e9d7;font-weight:800;color:var(--uin-hijau-tua,#004d2e);
+  border-top:2px solid var(--uin-emas,#c9a227)}
+@media(max-width:767px){
+  .kategori-table thead{display:none}
+  .kategori-table,.kategori-table tbody{display:block;width:100%}
+  .kategori-table tbody tr{display:grid;grid-template-columns:repeat(4,1fr);
+    gap:6px 8px;padding:11px 12px;border-top:1px solid #f0e6cb}
+  .kategori-table td{display:block;border:0;padding:0;text-align:center;font-size:14px}
+  .kategori-table td::before{content:attr(data-label);display:block;font-size:12px;
+    color:var(--muted);font-weight:700}
+  .kategori-table td.sel-kategori{grid-column:1/-1;text-align:left;font-size:15px}
+  .kategori-table td.sel-kategori::before{display:none}
+  .kategori-chip{min-height:42px}
+}
+@media(prefers-reduced-motion:reduce){.kategori-chip:active{transform:none}}
+
+/* ===== Ikon lonceng notifikasi sudut atas (27 Des 2026) ===== */
+.btn-notif{position:relative;flex:none;width:46px;height:46px;min-height:46px;
+  display:grid;place-items:center;border-radius:50%;cursor:pointer;
+  border:1px solid #e3d3a8;color:var(--uin-hijau-tua,#004d2e);
+  background:linear-gradient(180deg,#fff,#faf3e0);
+  box-shadow:0 2px 8px rgba(0,60,35,.14),inset 0 1px 0 #fff}
+.btn-notif svg{width:23px;height:23px;fill:none;stroke:currentColor;
+  stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.btn-notif:active{transform:scale(.96)}
+.notif-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;
+  padding:0 5px;border-radius:999px;display:grid;place-items:center;
+  background:#c0392b;color:#fff;font-size:12px;font-weight:800;line-height:1;
+  border:2px solid #fffdf7;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.notif-badge[hidden]{display:none}
+.notif-panel{position:fixed;top:calc(var(--header-tinggi) + var(--safe-t) + 8px);
+  right:max(12px,env(safe-area-inset-right));z-index:70;
+  width:min(390px,calc(100vw - 24px));max-height:min(72dvh,580px);
+  display:flex;flex-direction:column;gap:10px;padding:16px;
+  background:#fffdf7;border:1px solid #e3d3a8;border-radius:20px;
+  box-shadow:0 22px 54px rgba(0,60,35,.28),inset 0 1px 0 #fff}
+.notif-panel[hidden]{display:none}
+.notif-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.notif-panel-head strong{font-size:17px;color:var(--uin-hijau-tua,#004d2e)}
+.notif-panel-isi{overflow-y:auto;display:grid;gap:8px;padding-right:2px}
+.notif-panel-sub{margin:4px 0 0;font-size:12px;font-weight:800;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--muted)}
+.notif-item{display:grid;gap:2px;padding:11px 12px;border-radius:14px;
+  background:linear-gradient(180deg,#fff,#faf3e0);border:1px solid #eadfc4;
+  box-shadow:inset 0 1px 0 #fff}
+.notif-item.baru{border-color:var(--uin-emas,#c9a227);
+  box-shadow:inset 3px 0 0 var(--uin-emas,#c9a227),0 2px 8px rgba(0,77,46,.10)}
+.notif-item strong{font-size:14px;color:var(--uin-hijau-tua,#004d2e)}
+.notif-item span{font-size:13px;line-height:1.45}
+.notif-item small{font-size:12px;color:var(--muted)}
+.notif-panel-tautan{align-self:stretch;min-height:46px;border-radius:12px}
+@media(max-width:767px){
+  .btn-notif{width:44px;height:44px;min-height:44px}
+  .notif-panel{top:calc(76px + var(--safe-t))}
+}
+@media(prefers-reduced-motion:reduce){.btn-notif:active{transform:none}}
+@media print{.btn-notif,.notif-panel{display:none!important}}

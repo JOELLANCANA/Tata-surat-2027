@@ -695,3 +695,19 @@ perbedaan yang perlu diketahui:
   menu Informasi menjadi Perbandingan Tahun, angka mengikuti
   pemilih tahun global, foto informasi unggahan admin tetap tampil
   di seksi itu bila ada. Aset `?v=20261227v`.
+- Filter kategori surat + statistik kategori + ikon lonceng
+  (27 Des 2026): Riwayat Surat landing dan arsip dashboard dapat
+  difilter per kategori topik dari kata kunci perihal (Permintaan
+  Perbaikan, Permohonan Dana, Izin Penggunaan/Pemakaian Gedung,
+  Izin Rekomendasi, Keringanan UKT & Beasiswa, dan lain-lain)
+  lewat chip geser samping dan pilihan Kategori di filter, bekerja
+  bersama pencarian, bulan, dan tahun; surat Rahasia tidak
+  dikategorikan di publik. Beranda memuat tabel Statistik Surat
+  per Kategori tahun terpilih (masuk, keluar, total, persen;
+  baris diketuk untuk memfilter Riwayat), dihitung progresif dari
+  muatan bulan yang sudah berjalan dan di-cache di perangkat.
+  Ikon lonceng notifikasi di sudut atas header landing dan
+  dashboard dengan badge belum dilihat; ketuk membuka daftar
+  pembaruan distribusi terakhir, banner real-time tetap berjalan.
+  Baris footer alamat resmi/keterangan login dihapus (canonical
+  meta tetap). Aset `?v=20261227w`.

@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227v">
+<link rel="stylesheet" href="assets/style.css?v=20261227w">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -61,6 +61,10 @@
         <input type="search" id="cariGlobal" placeholder="Cari nomor, perihal, pengirim…" autocomplete="off" enterkeyhint="search">
         <button type="submit" aria-label="Cari surat">⌕</button>
       </form>
+      <button type="button" class="btn-notif" data-btn-notif aria-expanded="false" aria-controls="notifPanel" aria-label="Notifikasi pembaruan distribusi">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <span class="notif-badge" data-notif-badge hidden>0</span>
+      </button>
       <button class="btn btn-primary btn-sm btn-login-top" id="btnLoginTop" type="button" aria-label="Login Admin"><span class="login-ikon" aria-hidden="true">🔐</span><span class="login-teks">Login Admin</span></button>
     </header>
     <div id="notifDistribusi" class="notif-distribusi" aria-live="polite" aria-atomic="true"></div>
@@ -106,6 +110,12 @@
         <div id="rekapTahunanIsi" aria-live="polite"><p class="muted">Memuat rekap…</p></div>
       </section>
 
+      <section id="statistik-kategori" class="card section band band-white">
+        <div class="section-head"><h2 class="section-title">Statistik Surat per Kategori <span class="tahun-label"></span></h2></div>
+        <p class="muted small seksi-intro">Jumlah surat masuk dan keluar menurut topik perihal pada tahun terpilih. Ketuk baris kategori untuk memfilter Riwayat Surat. Surat Rahasia tidak dihitung per kategori agar isinya tidak bocor.</p>
+        <div id="statistikKategoriIsi" aria-live="polite"><p class="muted">Memuat statistik kategori…</p></div>
+      </section>
+
       <section id="pengumuman" class="card section band band-cream">
         <h2 class="section-title">Pengumuman &amp; Kabar Terbaru</h2>
         <div id="pengumumanList" class="stack"><p class="muted">Memuat…</p></div>
@@ -137,6 +147,7 @@
             <div class="filter-grup" role="group" aria-label="Filter riwayat surat">
               <div class="filter-sheet-head"><strong>Filter Riwayat</strong><button type="button" class="icon-btn" data-tutup-filter aria-label="Tutup filter">×</button></div>
               <label>Bulan<select id="riwayatBulan" aria-label="Bulan riwayat surat"></select></label>
+              <label>Kategori<select id="riwayatKategori" aria-label="Kategori topik surat"><option value="">Semua kategori</option></select></label>
               <button type="button" class="btn btn-primary filter-terapkan" data-tutup-filter>Terapkan</button>
             </div>
           </div>
@@ -145,6 +156,8 @@
           <button type="button" class="tab active" data-riwayat-tab="masuk">Surat Masuk <span id="tabMasukN"></span></button>
           <button type="button" class="tab" data-riwayat-tab="keluar">Surat Keluar <span id="tabKeluarN"></span></button>
         </div>
+        <div class="kategori-chips" id="riwayatKategoriChips" role="group" aria-label="Filter kategori topik surat"></div>
+        <p class="muted small" id="riwayatKategoriInfo"></p>
         <div id="riwayatList" class="table-wrap"><p class="muted">Memuat…</p></div>
         <p class="muted small">Surat bersifat Rahasia ditampilkan sebagai “Surat rahasia” tanpa rincian.</p>
       </section>
@@ -228,7 +241,6 @@
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="brand"><img src="https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png" alt="" class="footer-logo"><span class="brand-text"><strong>UIN Ar-Raniry Banda Aceh</strong><small>Sub Bagian Umum dan Rumah Tangga</small></span></div>
-        <p class="muted small">Alamat resmi TataSurat: <a href="https://surattu2026-mili.vercel.app/">surattu2026-mili.vercel.app</a> · Situs resmi universitas: <a href="https://arraniry.ac.id/" rel="noopener">arraniry.ac.id</a>. Login hanya untuk admin internal tata persuratan; jangan masukkan kata sandi akun lain di situs ini.</p>
       </div>
     </footer>
 
@@ -272,6 +284,10 @@
         <span class="brand-text"><strong>TataSurat</strong><small id="dashRoleLabel">Admin</small></span>
       </div>
       <div class="dash-actions">
+        <button type="button" class="btn-notif" data-btn-notif aria-expanded="false" aria-controls="notifPanel" aria-label="Notifikasi pembaruan distribusi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+          <span class="notif-badge" data-notif-badge hidden>0</span>
+        </button>
         <button type="button" class="btn btn-ghost btn-sm btn-kembali" id="btnKeLanding" aria-label="Kembali ke situs TataSurat">← <span>Lihat Situs</span></button>
         <button type="button" class="btn btn-outline btn-sm" id="btnLogout">Logout</button>
       </div>
@@ -290,6 +306,12 @@
   </div>
 </div>
 
+  <section class="notif-panel" id="notifPanel" role="dialog" aria-label="Notifikasi pembaruan distribusi" hidden>
+    <div class="notif-panel-head"><strong>Notifikasi Distribusi</strong><button type="button" class="icon-btn" id="notifPanelTutup" aria-label="Tutup notifikasi">×</button></div>
+    <div class="notif-panel-isi" id="notifPanelIsi" aria-live="polite"></div>
+    <button type="button" class="btn btn-outline btn-sm notif-panel-tautan" id="notifLihatDistribusi">Lihat Riwayat Distribusi</button>
+  </section>
+
 <!-- Modal generik -->
 <div id="modalBackdrop" class="modal-backdrop" hidden>
   <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
@@ -303,6 +325,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227v"></script>
+<script src="assets/app.js?v=20261227w"></script>
 </body>
 </html>
