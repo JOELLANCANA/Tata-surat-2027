@@ -717,3 +717,10 @@ perbedaan yang perlu diketahui:
   Rekap Tahunan); baris bulan ini dan sinkronisasi terakhir
   dipindah ke bawah kartu Rekap Tahunan agar tidak hilang.
   Aset `?v=20261227x`.
+- Agenda Terdekat gaya tombol (27 Des 2026): Kegiatan Hari Ini,
+  Kegiatan Tiga Hari ke Depan, dan Pinjam Kendaraan Terdekat di
+  landing page tampil sebagai tombol/kartu tombol gaya timbul palet
+  UIN (ikon, judul, tanggal/waktu, tempat atau peminjam/tujuan,
+  status kendaraan, panah ketuk); diketuk membuka rincian agenda
+  atau peminjaman kendaraan beserta tautan Kalender Agenda.
+  Aset `?v=20261227y`.

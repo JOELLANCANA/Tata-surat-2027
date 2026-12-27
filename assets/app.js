@@ -2100,16 +2100,55 @@ function isoTambahHari(iso, n) {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
 }
-function itemKegiatan(a, tampilTanggal) {
+/* Agenda Terdekat & Pinjam Kendaraan Terdekat di landing page tampil
+   sebagai tombol/kartu tombol gaya timbul yang jelas bisa diketuk;
+   ketukan membuka rincian agenda/kendaraan tersebut. */
+let agendaTombolData = [];
+function tombolAgenda(jenis, item, judul, meta, ekstra) {
+  const idx = agendaTombolData.push({ jenis: jenis, item: item }) - 1;
+  const ikon = jenis === "kendaraan"
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16 6.5 9.5A2 2 0 0 1 8.5 8h7a2 2 0 0 1 2 1.5L19 16"/><path d="M4 16h16v3h-2.5M4 19h2.5M9.5 19h5"/><circle cx="7.5" cy="17.5" r="1.6"/><circle cx="16.5" cy="17.5" r="1.6"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg>';
+  return '<button type="button" class="agenda-btn agenda-btn-' + jenis + '" data-agenda-tombol="' + idx +
+    '" aria-label="Lihat rincian ' + esc(judul) + '">' +
+    '<span class="agenda-btn-ikon">' + ikon + "</span>" +
+    '<span class="agenda-btn-isi"><strong>' + esc(judul) + "</strong>" +
+    (meta ? '<span class="agenda-btn-meta">' + esc(meta) + "</span>" : "") + (ekstra || "") + "</span>" +
+    '<span class="agenda-btn-panah" aria-hidden="true">›</span></button>';
+}
+function bukaRincianAgendaTombol(idx) {
+  const d = agendaTombolData[idx]; if (!d) return;
+  const baris = (label, nilai) => nilai ? "<p><strong>" + label + ":</strong> " + esc(nilai) + "</p>" : "";
+  const rentang = x => tglSingkat(x.mulai) + (x.selesai && x.selesai !== x.mulai ? " – " + tglSingkat(x.selesai) : "");
+  const jam = x => [x.jamMulai, x.jamSelesai].filter(Boolean).join("–") ? [x.jamMulai, x.jamSelesai].filter(Boolean).join("–") + " WIB" : "";
+  let judul, isi;
+  if (d.jenis === "kendaraan") {
+    const k = d.item; judul = k.kendaraan || "Pinjam Kendaraan";
+    isi = baris("Tanggal", rentang(k)) + baris("Waktu", jam(k)) + baris("Pemohon/Peminjam", k.pemohon) +
+      baris("Tujuan", k.tujuan) + (k.status ? "<p><strong>Status:</strong> " + badgeStatus(k.status) + "</p>" : "");
+  } else {
+    const a = d.item; judul = a.nama || "Agenda Kegiatan";
+    isi = baris("Tanggal", rentang(a)) + baris("Waktu", jam(a)) + baris("Tempat/Ruangan", a.ruangan) +
+      baris("Penyelenggara", a.penyelenggara);
+  }
+  openModal(judul, isi || '<p class="muted">Rincian belum tersedia.</p>',
+    '<a class="btn btn-primary" href="#agenda" data-close-modal>Kalender Agenda</a>' +
+    '<a class="btn btn-outline" href="' + esc(CFG.LINK_AGENDA || "#") + '" target="_blank" rel="noopener">Buka di Tab Baru</a>' +
+    '<button type="button" class="btn btn-outline" data-close-modal>Tutup</button>');
+}
+function itemKegiatan(a, tampilTanggal, tombol) {
   const jam = [a.jamMulai, a.jamSelesai].filter(Boolean).join("–");
   const meta = [tampilTanggal ? tglSingkat(a.mulai) + (a.selesai && a.selesai !== a.mulai ? " – " + tglSingkat(a.selesai) : "") : "",
     jam ? jam + " WIB" : "", a.ruangan, a.penyelenggara].filter(Boolean).join(" · ");
+  if (tombol) return tombolAgenda("kegiatan", a, a.nama, meta || tglSingkat(a.mulai));
   return '<div class="agenda-item"><strong>' + esc(a.nama) + "</strong>" + (meta ? "<span>" + esc(meta) + "</span>" : "") + "</div>";
 }
-function itemPinjaman(k) {
+function itemPinjaman(k, tombol) {
   const jam = [k.jamMulai, k.jamSelesai].filter(Boolean).join("–");
   const meta = [tglSingkat(k.mulai) + (k.selesai && k.selesai !== k.mulai ? " – " + tglSingkat(k.selesai) : ""),
     jam ? jam + " WIB" : "", k.pemohon, k.tujuan].filter(Boolean).join(" · ");
+  if (tombol) return tombolAgenda("kendaraan", k, k.kendaraan, meta,
+    k.status ? '<span class="agenda-btn-status">' + badgeStatus(k.status) + "</span>" : "");
   return '<div class="agenda-item"><strong>' + esc(k.kendaraan) + "</strong><span>" + esc(meta) + "</span>" +
     (k.status ? '<span>' + badgeStatus(k.status) + "</span>" : "") + "</div>";
 }
@@ -2126,14 +2165,19 @@ function renderAgendaCols() {
   setBadge("#badgeHariIni", hariIniList.length);
   setBadge("#badgeTigaHari", tigaList.length);
   setBadge("#badgeKendaraan", pinjamanTerdekat.length);
+  agendaTombolData = [];
   const kosong = teks => '<div class="agenda-item"><span class="muted">' + teks + "</span></div>";
   elHari.innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data agenda belum dapat dimuat." : "Memuat…")
-    : hariIniList.length ? hariIniList.map(a => itemKegiatan(a, false)).join("") : kosong("Tidak ada kegiatan hari ini.");
+    : hariIniList.length ? hariIniList.map(a => itemKegiatan(a, false, true)).join("") : kosong("Tidak ada kegiatan hari ini.");
   $("#kegiatanTigaHari").innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data agenda belum dapat dimuat." : "Memuat…")
-    : tigaList.length ? tigaList.slice(0, 8).map(a => itemKegiatan(a, true)).join("") : kosong("Tidak ada kegiatan tiga hari ke depan.");
+    : tigaList.length ? tigaList.slice(0, 8).map(a => itemKegiatan(a, true, true)).join("") : kosong("Tidak ada kegiatan tiga hari ke depan.");
   $("#pinjamKendaraan").innerHTML = !state.agenda ? kosong(state.agendaGagal ? "Data kendaraan belum dapat dimuat." : "Memuat…")
-    : pinjamanTerdekat.length ? pinjamanTerdekat.slice(0, 5).map(itemPinjaman).join("") : kosong("Tidak ada pinjaman kendaraan terdekat.");
+    : pinjamanTerdekat.length ? pinjamanTerdekat.slice(0, 5).map(k => itemPinjaman(k, true)).join("") : kosong("Tidak ada pinjaman kendaraan terdekat.");
 }
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-agenda-tombol]");
+  if (b) bukaRincianAgendaTombol(Number(b.dataset.agendaTombol));
+});
 function renderAgendaSemua() {
   const sum = $("#agendaSummary"), upd = $("#agendaUpdated");
   if (upd) upd.textContent = state.agendaDiperbarui
