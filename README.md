@@ -741,3 +741,11 @@ perbedaan yang perlu diketahui:
   animasi halus, pilihan terbuka/tertutup diingat di perangkat,
   angka mengikuti tahun terpilih, ketuk baris tetap memfilter.
   Aset `?v=20261227ab`.
+- Galeri auto hidden (27 Des 2026): Galeri Surat per Bulan awalnya
+  hanya menampilkan 3 bulan terakhir tahun terpilih (tahun berjalan:
+  bulan ini dan dua sebelumnya; tahun arsip: tiga bulan terakhir
+  yang ada datanya), bulan selebihnya auto hidden dan muncul lengkap
+  hanya ketika tombol Lihat semua bulan diklik (label berubah
+  Sembunyikan, animasi halus, pilihan diingat di perangkat).
+  Kartu sticky Notes dan tombol Riwayat tetap bekerja.
+  Aset `?v=20261227ac`.

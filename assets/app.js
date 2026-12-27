@@ -2018,26 +2018,63 @@ function isiDropdownSk(rows) {
     selK.innerHTML = '<option value="">Semua kategori</option>' + kats.map(k => '<option value="' + esc(k) + '">' + esc(k) + "</option>").join("");
     selK.value = cur; }
 }
+/* Galeri auto hidden: awalnya hanya 3 bulan terakhir tahun terpilih
+   (tahun berjalan: bulan ini dan dua sebelumnya; tahun arsip: tiga
+   bulan terakhir yang ada datanya), selebihnya muncul lengkap hanya
+   ketika tombol "Lihat semua bulan" diklik. Pilihan diingat di
+   perangkat. */
+const KUNCI_GALERI_SEMUA = "tatasurat_galeri_semua_bulan_v1";
+function galeriSemuaAwal() {
+  if (state.galeriSemua != null) return state.galeriSemua;
+  try { state.galeriSemua = localStorage.getItem(KUNCI_GALERI_SEMUA) === "1"; }
+  catch (e) { state.galeriSemua = false; }
+  return state.galeriSemua;
+}
 function renderGaleri() {
   const el = $("#galeriGrid"); if (!el) return;
+  const seksi = $("#galeri");
   const bulanAktif = ($("#riwayatBulan") && $("#riwayatBulan").value) || bulanBawaanTahun(state.tahunTerpilih);
   /* Galeri = bulan-bulan dalam tahun terpilih (arsip tahun lalu utuh). */
   const daftar = bulanDalamTahun(state.tahunTerpilih).map(ym => ({ ym: ym, nama: namaBulanYm(ym) }));
-  const tampil = daftar;
-  const top = $("#galeriToggleTop");
-  if (top) {
-    top.hidden = true;
-    top.textContent = state.galeriSemua ? "Tampilkan sedikit" : "Lihat semua " + daftar.length + " bulan";
-    top.onclick = () => { state.galeriSemua = !state.galeriSemua; renderGaleri(); };
+  const semua = galeriSemuaAwal();
+  const adaData = ym => { const r = state.ringkasanBulan[ym] || {};
+    return (r.masuk || 0) + (r.keluar || 0) + (r.distribusi || 0) + (r.sk || 0) > 0; };
+  let utama;
+  if (Number(state.tahunTerpilih) === tahunBerjalan()) {
+    utama = daftar.slice(0, 3).map(b => b.ym);
+  } else {
+    const berdata = daftar.filter(b => adaData(b.ym)).slice(0, 3).map(b => b.ym);
+    utama = berdata.length ? berdata : daftar.slice(0, 3).map(b => b.ym);
   }
+  const tampil = daftar;
+  if (seksi) seksi.classList.toggle("galeri-terbuka", semua);
+  $$(".galeri-toggle").forEach(tombol => {
+    tombol.hidden = daftar.length <= 3;
+    tombol.setAttribute("aria-expanded", semua ? "true" : "false");
+    const label = tombol.querySelector(".galeri-toggle-label");
+    if (label) label.textContent = semua ? "Sembunyikan" : "Lihat semua bulan";
+    tombol.onclick = () => {
+      state.galeriSemua = !galeriSemuaAwal();
+      try { localStorage.setItem(KUNCI_GALERI_SEMUA, state.galeriSemua ? "1" : "0"); }
+      catch (e) { /* penyimpanan penuh/diblokir: abaikan */ }
+      if (seksi && state.galeriSemua) {
+        seksi.classList.add("galeri-animasi");
+        setTimeout(() => seksi.classList.remove("galeri-animasi"), 700);
+      }
+      renderGaleri();
+    };
+  });
   const totalOf = ym => { const r = state.ringkasanBulan[ym] || {};
     return (r.masuk != null && r.keluar != null && r.distribusi != null) ? r.masuk + r.keluar + r.distribusi : null; };
   const maks = Math.max(1, ...tampil.map(b => totalOf(b.ym) || 0));
+  let urutanEkstra = 0;
   el.innerHTML = tampil.map(b => {
+    const ekstra = !utama.includes(b.ym);
+    const gayaEkstra = ekstra ? ' style="animation-delay:' + Math.min(urutanEkstra++ * 45, 360) + 'ms"' : "";
     const r = state.ringkasanBulan[b.ym] || {};
     const total = totalOf(b.ym);
     const baris = (label, v) => '<div class="galeri-row"><span>' + label + "</span><strong>" + (v == null ? "—" : Number(v).toLocaleString("id-ID")) + "</strong></div>";
-    return '<div class="galeri-card' + (b.ym === bulanAktif ? " active" : "") + '" role="button" tabindex="0" data-galeri-card="' + b.ym + '" aria-label="Buka riwayat surat ' + esc(b.nama) + '">' +
+    return '<div class="galeri-card' + (b.ym === bulanAktif ? " active" : "") + (ekstra ? " galeri-ekstra" : "") + '"' + gayaEkstra + ' role="button" tabindex="0" data-galeri-card="' + b.ym + '" aria-label="Buka riwayat surat ' + esc(b.nama) + '">' +
       '<div class="galeri-head"><strong>' + b.nama + "</strong>" +
       (total == null ? "" : '<span class="badge beige">' + total.toLocaleString("id-ID") + " surat</span>") + "</div>" +
       (total ? '<div class="galeri-bar"><span style="width:' + Math.min(100, Math.max(4, total / maks * 100)) + '%"></span></div>' : "") +

@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://upload.wikimedia.org">
 <link rel="preconnect" href="https://thumb.wikimedia.org">
-<link rel="stylesheet" href="assets/style.css?v=20261227ab">
+<link rel="stylesheet" href="assets/style.css?v=20261227ac">
 </head>
 <body>
 <div id="demoBanner" class="demo-banner" hidden>Mode Demo — backend Apps Script belum terhubung (isi API_URL di config.js). Data contoh tersimpan di perangkat ini.</div>
@@ -90,8 +90,9 @@
 
 
       <section id="galeri" class="card section band band-white">
-        <div class="section-head"><h2 class="section-title">Galeri Surat per Bulan <span class="tahun-label"></span></h2><button class="view-all" type="button" id="galeriToggleTop">Lihat semua</button></div>
+        <div class="section-head"><h2 class="section-title">Galeri Surat per Bulan <span class="tahun-label"></span></h2><button class="galeri-toggle" type="button" id="galeriToggleTop" aria-expanded="false" aria-controls="galeriGrid"><span class="galeri-toggle-label">Lihat semua bulan</span><span class="galeri-toggle-chevron" aria-hidden="true">▾</span></button></div>
         <div class="galeri-grid" id="galeriGrid"></div>
+        <div class="galeri-toggle-bawah"><button class="galeri-toggle" type="button" id="galeriToggleBawah" aria-expanded="false" aria-controls="galeriGrid"><span class="galeri-toggle-label">Lihat semua bulan</span><span class="galeri-toggle-chevron" aria-hidden="true">▾</span></button></div>
       </section>
 
       <section id="rekap-tahunan" class="card section band band-cream">
@@ -329,6 +330,6 @@
 <div id="printArea" aria-hidden="true"></div>
 
 <script src="config.js"></script>
-<script src="assets/app.js?v=20261227ab"></script>
+<script src="assets/app.js?v=20261227ac"></script>
 </body>
 </html>
