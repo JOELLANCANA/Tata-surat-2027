@@ -1863,3 +1863,12 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 .ttd-cetak{max-width:150px;max-height:56px;object-fit:contain}
 .sel-ttd-cetak{text-align:center;min-width:110px}
 @media (max-width:640px){.ttd-canvas{height:190px}}
+
+/* Surat Siap Didistribusikan (Buat Distribusi) */
+.siap-item{display:flex;width:100%;align-items:center;justify-content:space-between;gap:.8rem;text-align:left;background:#fcfefc;border:1px solid var(--line,#e7ddc8);border-radius:12px;padding:.75rem .9rem;margin-bottom:.55rem;cursor:pointer;font:inherit;color:inherit}
+.siap-item:hover,.siap-item:focus-visible{border-color:#007a3d;background:#f2f8f3}
+.siap-item:disabled{opacity:.6;cursor:wait}
+.siap-utama{display:flex;flex-direction:column;gap:.15rem;min-width:0;overflow-wrap:anywhere}
+.siap-samping{display:flex;flex-direction:column;align-items:flex-end;gap:.3rem;flex-shrink:0}
+.siap-aksi{color:#007a3d;font-weight:700;font-size:.88rem;white-space:nowrap}
+@media (max-width:640px){.siap-item{flex-direction:column;align-items:stretch}.siap-samping{flex-direction:row;align-items:center;justify-content:space-between}}

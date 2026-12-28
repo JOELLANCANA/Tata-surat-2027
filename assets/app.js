@@ -3779,9 +3779,47 @@ const PESAN_TTD_BACKEND_LAMA = "Distribusi tersimpan, tetapi tanda tangan belum 
 /* Distribusi dua tahap */
 async function viewDistribusi(main) {
   const editable = canEdit("distribusi");
-  const [keluar, penerima] = await Promise.all([fetchList("surat_keluar"), fetchList("penerima")]);
+  const [keluar, penerima, masters, distribusiRows] = await Promise.all([
+    fetchList("surat_keluar"), fetchList("penerima"),
+    fetchList("surat_distribusi", "", "", state.tahunTerpilih, 5000).catch(() => []),
+    fetchList("distribusi", "", "", state.tahunTerpilih, 5000).catch(() => [])
+  ]);
   const keluarUrut = keluar.slice().sort((a, b) => String(b.tanggalSurat || "").localeCompare(String(a.tanggalSurat || "")));
   const aktif = state.suratDistribusiAktif;
+  /* Surat Siap Didistribusikan: gabungan master surat_distribusi
+     tercatat + surat keluar terbaru yang belum tercatat, tanpa dobel.
+     Jumlah penerima dari catatan distribusi tahun terpilih. */
+  const hitungPenerimaMaster = m => (distribusiRows || []).filter(d =>
+    (d.suratDistribusiId && d.suratDistribusiId === m.id) ||
+    (normKunciSurat(m.nomorSurat) && normKunciSurat(m.nomorSurat) !== "-" &&
+     normKunciSurat(d.nomorSurat) === normKunciSurat(m.nomorSurat) &&
+     (!normKunciSurat(m.perihal) || !normKunciSurat(d.judulSurat) ||
+      normKunciSurat(d.judulSurat) === normKunciSurat(m.perihal)))).length;
+  const daftarSiap = [];
+  const masterTerpakai = new Set();
+  keluarUrut.forEach(r => {
+    const m = masterDistribusiUntukSurat(r, masters || [])[0];
+    if (m) {
+      if (masterTerpakai.has(m.id)) return;
+      masterTerpakai.add(m.id);
+      daftarSiap.push({ jenis: "master", master: m, keluar: r,
+        nomorSurat: m.nomorSurat || r.nomorSurat || "-", perihal: m.perihal || r.perihal || "-",
+        tanggalSurat: m.tanggalSurat || r.tanggalSurat || "",
+        jumlahPenerima: hitungPenerimaMaster(m) });
+    } else {
+      daftarSiap.push({ jenis: "keluar", master: null, keluar: r,
+        nomorSurat: r.nomorSurat || "-", perihal: r.perihal || "-",
+        tanggalSurat: r.tanggalSurat || "",
+        jumlahPenerima: distribusiUntukSurat(r, distribusiRows || [], masters || []).length });
+    }
+  });
+  (masters || []).forEach(m => {
+    if (m.id && masterTerpakai.has(m.id)) return;
+    daftarSiap.push({ jenis: "master", master: m, keluar: null,
+      nomorSurat: m.nomorSurat || "-", perihal: m.perihal || "-",
+      tanggalSurat: m.tanggalSurat || "", jumlahPenerima: hitungPenerimaMaster(m) });
+  });
+  daftarSiap.sort((a, b) => String(b.tanggalSurat || "").localeCompare(String(a.tanggalSurat || "")));
   main.innerHTML = readOnlyNotice("distribusi") +
     '<section class="card"><span class="step-badge">Tahap 1 — Catat Surat</span>' +
     "<h2 class='section-title'>Surat yang Didistribusikan</h2>" +
@@ -3800,10 +3838,20 @@ async function viewDistribusi(main) {
         '</div><div class="form-actions"><button class="btn btn-primary" type="submit">Simpan Tahap 1, Lanjut ke Penerima</button></div></form>'
       : '<p class="muted">Bagian ini hanya untuk Admin Distribusi Surat.</p>') +
     "</section>" +
+    (editable
+      ? '<section class="card" id="siapDistribusiCard"><span class="step-badge">Surat Siap Didistribusikan</span>' +
+        "<h2 class='section-title'>Klik Surat, Langsung Isi Penerima</h2>" +
+        '<p class="muted small">Surat tercatat dan surat keluar terbaru. Klik satu surat untuk membuka form penerima lengkap dengan tanda tangan digital penerima — tanpa mengisi ulang Tahap 1.</p>' +
+        '<div class="controls"><label class="grow">Cari surat<input type="search" id="siapCari" placeholder="Nomor atau perihal surat…"></label></div>' +
+        '<div id="siapList"></div>' +
+        '<div class="form-actions"><button class="btn btn-outline btn-sm" type="button" id="siapLainnya" hidden>Lihat lainnya</button></div></section>'
+      : "") +
     '<section class="card" id="tahap2Card" ' + (aktif && editable ? "" : "hidden") + '>' +
     '<span class="step-badge">Tahap 2 — Distribusikan ke Penerima</span>' +
     "<h2 class='section-title'>Penerima Surat</h2>" +
-    '<p class="muted" id="tahap2Info">' + (aktif ? esc((aktif.nomorSurat || "") + " — " + (aktif.perihal || "")) : "") + "</p>" +
+    '<p class="muted" id="tahap2Info">' + (aktif ? esc((aktif.nomorSurat || "") + " — " + (aktif.perihal || "") +
+      (aktif.tanggalSurat ? " · " + tglIndo(aktif.tanggalSurat) : "") +
+      " · Petugas: " + (aktif.petugasPengirim || "Irfani")) : "") + "</p>" +
     '<form id="tahap2Form"><div id="recipientRows"></div><datalist id="unitListDist">' + FAKULTAS.concat(UNIT).map(u => '<option value="' + esc(u) + '">').join("") + "</datalist>" +
     '<div class="form-actions"><button class="btn btn-outline" type="button" id="btnTambahPenerima">+ Tambah Penerima</button>' +
     '<button class="btn btn-green" type="submit">Simpan Distribusi ke Semua Penerima</button></div></form></section>';
@@ -3833,6 +3881,66 @@ async function viewDistribusi(main) {
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Tahap 1, Lanjut ke Penerima"; }
   });
 
+  /* Daftar Surat Siap Didistribusikan + klik untuk membuka Tahap 2. */
+  let siapTampil = 10;
+  const renderSiap = () => {
+    const wadah = $("#siapList"); if (!wadah) return;
+    const cari = normKunciSurat(($("#siapCari") || {}).value || "");
+    const hasil = daftarSiap.filter(x => !cari ||
+      normKunciSurat(x.nomorSurat + " " + x.perihal).includes(cari));
+    if (!hasil.length) {
+      wadah.innerHTML = '<p class="empty">' + (cari
+        ? "Tidak ada surat yang cocok dengan pencarian. Coba kata kunci lain."
+        : "Belum ada surat siap didistribusikan. Catat surat lewat Tahap 1 di atas, atau input Surat Keluar terlebih dahulu.") + "</p>";
+    } else {
+      wadah.innerHTML = hasil.slice(0, siapTampil).map(x => {
+        const idx = daftarSiap.indexOf(x);
+        const status = x.jumlahPenerima
+          ? '<span class="badge">Sudah ke ' + x.jumlahPenerima + ' penerima</span>'
+          : '<span class="badge grey">Belum terdistribusi</span>';
+        return '<button type="button" class="siap-item" data-siap="' + idx + '">' +
+          '<span class="siap-utama"><strong>' + esc(x.perihal) + "</strong>" +
+          '<span class="muted small">' + esc(x.nomorSurat) +
+          (x.tanggalSurat ? " · " + esc(tglIndo(x.tanggalSurat)) : "") + "</span></span>" +
+          '<span class="siap-samping">' + status +
+          '<span class="siap-aksi">Isi Penerima + Tanda Tangan ›</span></span></button>';
+      }).join("");
+      $$("#siapList [data-siap]").forEach(b => b.addEventListener("click", () => bukaPenerimaSiap(daftarSiap[Number(b.dataset.siap)], b)));
+    }
+    const lain = $("#siapLainnya");
+    if (lain) lain.hidden = hasil.length <= siapTampil;
+  };
+  const bukaPenerimaSiap = async (x, btn) => {
+    if (!x) return;
+    try {
+      let master = x.master;
+      if (!master) {
+        /* Surat keluar belum tercatat: catat otomatis sekali di latar. */
+        master = masterDistribusiUntukSurat(x.keluar, masters || [])[0];
+        if (!master) {
+          if (btn) { btn.disabled = true; btn.classList.add("siap-memuat"); }
+          master = (await api("save", { collection: "surat_distribusi", record: {
+            id: "", nomorSurat: x.keluar.nomorSurat || "",
+            tanggalSurat: String(x.keluar.tanggalSurat || hariIni()).slice(0, 10),
+            perihal: x.keluar.perihal || "", suratKeluarId: x.keluar.id || "",
+            fotoUrl: x.keluar.lampiranUrl || "", petugasPengirim: "Irfani", catatan: ""
+          }})).record;
+          if (!master || !master.id) throw new Error("Surat belum dapat dicatat otomatis.");
+        }
+      }
+      state.suratDistribusiAktif = master;
+      await renderDashView("distribusi");
+      const c = $("#tahap2Card"); if (c) c.scrollIntoView({ behavior: "smooth" });
+      const nama = $("#recipientRows .r-nama"); if (nama) nama.focus({ preventScroll: true });
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.classList.remove("siap-memuat"); }
+      toast("Surat belum dapat dibuka otomatis. Silakan pakai form Tahap 1 di atas, atau coba lagi.", true);
+    }
+  };
+  if ($("#siapCari")) { let tSiap = null; $("#siapCari").addEventListener("input", () => { clearTimeout(tSiap); tSiap = setTimeout(() => { siapTampil = 10; renderSiap(); }, 180); }); }
+  if ($("#siapLainnya")) $("#siapLainnya").addEventListener("click", () => { siapTampil += 10; renderSiap(); });
+  renderSiap();
+
   const recipientRow = () => {
     const div = document.createElement("div");
     div.className = "recipient-row";
@@ -3844,6 +3952,7 @@ async function viewDistribusi(main) {
       '<label>Instansi Penerima<input class="r-instansi" list="unitListDist" placeholder="Pilih fakultas/unit atau ketik manual"></label>' +
       '<label>Tanggal Distribusi<input class="r-tanggal" type="date" value="' + hariIni() + '"></label>' +
       '<label>Status<select class="r-status">' + options(STATUS_DISTRIBUSI, "Terkirim") + "</select></label>" +
+      '<label>Petugas Pengirim<input class="r-petugas" value="' + esc((state.suratDistribusiAktif && state.suratDistribusiAktif.petugasPengirim) || "Irfani") + '"></label>' +
       "</div>" + tandaTanganHtml() +
       '<div class="form-actions"><button type="button" class="btn btn-danger btn-sm r-hapus">Hapus baris</button></div>';
     div._ttd = pasangTandaTangan(div.querySelector(".ttd-digital"), "");
@@ -3883,7 +3992,7 @@ async function viewDistribusi(main) {
           namaPenerima: namaPenerima,
           jabatan: row.querySelector(".r-jabatan").value,
           instansiPenerima: row.querySelector(".r-instansi").value,
-          petugasPengirim: sd.petugasPengirim || "Irfani",
+          petugasPengirim: row.querySelector(".r-petugas").value || sd.petugasPengirim || "Irfani",
           status: row.querySelector(".r-status").value,
           lampiranUrl: sd.fotoUrl || "",
           tandaTanganUrl: tandaTanganUrl
@@ -3893,7 +4002,8 @@ async function viewDistribusi(main) {
       state.suratDistribusiAktif = null;
       toast(ttdBelumTersimpan ? PESAN_TTD_BACKEND_LAMA
         : "Distribusi tersimpan untuk " + rows.length + " penerima.", ttdBelumTersimpan);
-      renderDashView("arsip-distribusi");
+      await renderDashView("distribusi");
+      const siap = $("#siapDistribusiCard"); if (siap) siap.scrollIntoView({ behavior: "smooth" });
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Distribusi ke Semua Penerima"; }
   });
 }
