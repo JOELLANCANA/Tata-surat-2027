@@ -653,14 +653,15 @@ function tampilNotifikasiDistribusi() {
    berjalan tetap dicek berkala (lebih jarang) agar notifikasi tidak
    terlewat, tanpa membebani backend lama. */
 async function cekDistribusiTerkini() {
-  if (DEMO || state.notifDistMemuat || document.hidden || $("#landing").hidden) return;
+  if (DEMO || state.notifDistMemuat || document.hidden || $("#landing").hidden ||
+      state.memuatPublik || state.melengkapiRingkasan) return;
   if (($("#distribusiBulan") || {}).value === bulanIni()) return;
   if (Date.now() - state.notifDistCekTerakhir < 85000) return;
   state.notifDistCekTerakhir = Date.now();
   state.notifDistMemuat = true;
   try {
     const data = await api("publicData", { tahun: new Date().getFullYear(),
-      bulan: bulanIni(), bulanDistribusi: bulanIni() });
+      bulan: bulanIni(), bulanDistribusi: bulanIni() }, { percobaan: 1 });
     deteksiNotifikasiDistribusi(data.distribusi || [], bulanIni());
   } catch (e) { /* polling berikutnya mencoba lagi */ }
   finally { state.notifDistMemuat = false; }
@@ -828,6 +829,30 @@ function demoApi(action, payload) {
    pemanggil tidak menimpa cache. */
 const janjiPublik = new Map(), hasilPublik = new Map();
 const salinJson = v => v == null ? v : JSON.parse(JSON.stringify(v));
+/* Panggilan BACA yang aman/idempoten dicoba ulang diam-diam bila
+   server dingin/lambat (rekapTahun dingin terukur 28 detik, mepet
+   batas lama 30 detik sehingga peringatan "terlalu lama" muncul
+   padahal data hampir tiba). Aksi tulis (login/save/delete/upload)
+   TIDAK pernah diulang di sini agar tidak menggandakan data;
+   upload punya retry-nya sendiri. Panggilan latar berkala
+   (polling/pelengkapan bulan) memakai opsi.percobaan=1 karena
+   siklus berikutnya sudah menjadi percobaan ulangnya. */
+const AKSI_BACA_ULANG = { publicData: 3, rekapTahun: 3, list: 2 };
+async function apiBacaUlang(action, payload, opsi) {
+  const maks = (opsi && opsi.percobaan) || AKSI_BACA_ULANG[action] || 1;
+  let terakhir = null;
+  for (let i = 1; i <= maks; i++) {
+    try { return await apiMentah(action, payload, opsi); }
+    catch (e) {
+      terakhir = e;
+      /* Kesalahan dari server (ok:false, mis. action tidak dikenal di
+         backend lama) tidak akan berubah dengan pengulangan. */
+      if (e && e.dariServer) throw e;
+      if (i < maks) await new Promise(res => setTimeout(res, i * 2500));
+    }
+  }
+  throw terakhir;
+}
 async function api(action, payload, opsi) {
   if (DEMO) return demoApi(action, payload);
   if (action === "publicData") {
@@ -835,21 +860,25 @@ async function api(action, payload, opsi) {
     const hasil = hasilPublik.get(kunci);
     if (hasil && Date.now() - hasil.waktu < 15000) return salinJson(hasil.data);
     if (janjiPublik.has(kunci)) return salinJson(await janjiPublik.get(kunci));
-    const janji = apiMentah(action, payload).then(data => {
+    const janji = apiBacaUlang(action, payload, opsi).then(data => {
       hasilPublik.set(kunci, { waktu: Date.now(), data: data });
       return data;
     }).finally(() => janjiPublik.delete(kunci));
     janjiPublik.set(kunci, janji);
     return salinJson(await janji);
   }
-  return apiMentah(action, payload, opsi);
+  return apiBacaUlang(action, payload, opsi);
 }
 async function apiMentah(action, payload, opsi) {
   let res;
   /* Upload berkas lewat Apps Script bisa jauh lebih lama dari panggilan
      biasa, apalagi dari APK di jaringan seluler: batas waktunya 120 detik
      agar tidak putus di tengah saat berkas sebenarnya sedang terkirim. */
-  const batasMs = (opsi && opsi.batasMs) || (action === "uploadFile" ? 120000 : 30000);
+  /* Batas waktu per jenis: baca besar (publicData/list admin) 60 detik,
+     rekap kecil 45 detik, tulis 45 detik, upload 120 detik. */
+  const batasMs = (opsi && opsi.batasMs) || (action === "uploadFile" ? 120000
+    : (action === "publicData" || action === "list") ? 60000
+    : action === "ping" ? 20000 : 45000);
   const pengendali = window.AbortController ? new AbortController() : null;
   const timerBatas = pengendali ? setTimeout(() => pengendali.abort(), batasMs) : null;
   try {
@@ -861,13 +890,16 @@ async function apiMentah(action, payload, opsi) {
     });
   } catch (e) {
     if (e && e.name === "AbortError")
-      throw new Error("Server terlalu lama merespons (lebih dari " +
-        Math.round(batasMs / 1000) + " detik). Silakan coba lagi.");
-    throw new Error("Tidak dapat menghubungi server. Periksa koneksi dan API_URL di config.js.");
+      throw new Error("Data belum dapat dimuat. Koneksi atau server sedang " +
+        "lambat, silakan coba lagi sebentar lagi.");
+    throw new Error("Tidak dapat menghubungi server. Periksa koneksi internet, lalu coba lagi.");
   } finally { if (timerBatas) clearTimeout(timerBatas); }
   let json;
   try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
-  if (!json || json.ok !== true) throw new Error((json && json.error) || "Permintaan gagal.");
+  if (!json || json.ok !== true) {
+    const err = new Error((json && json.error) || "Permintaan gagal.");
+    err.dariServer = true; throw err;
+  }
   if (action === "save" || action === "delete" || action === "uploadFile") {
     hasilPublik.clear();
     cacheListAdmin.clear();
@@ -2181,7 +2213,7 @@ async function lengkapiRingkasanBulan() {
         await Promise.all(target.slice(i, i + 3).map(async (ym, idx) => {
           if (idx) await new Promise(res => setTimeout(res, idx * 120));
           try {
-            const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym });
+            const data = await api("publicData", { tahun: th, bulan: ym, bulanDistribusi: ym }, { percobaan: 1 });
             catatKategoriBulan(ym, data.suratMasuk || [], data.suratKeluar || []);
             serapDataTahun(data);
             if (!serapRingkasanBackend(data.ringkasanBulan)) {
@@ -2673,8 +2705,12 @@ async function loadPublik(opsi) {
   } catch (e) {
     if (state.publik) { syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, ""); if (!senyap) toast("Gagal memperbarui data, menampilkan data terakhir.", true); }
     else {
-      toast(e.message, true);
-      $("#pengumumanList").innerHTML = '<p class="muted">Gagal memuat data: ' + esc(e.message) + "</p>";
+      toast("Data belum dapat dimuat. Silakan tekan Coba lagi.", true);
+      $("#pengumumanList").innerHTML = '<p class="muted">Data belum dapat dimuat. ' +
+        'Koneksi atau server sedang lambat.</p>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="publikCobaLagi">Coba lagi</button>';
+      const btn = $("#publikCobaLagi");
+      if (btn) btn.addEventListener("click", () => loadPublik());
     }
   } finally { state.memuatPublik = false; }
   if (state.muatPublikBerikut) {
@@ -2987,6 +3023,15 @@ function unitOptions(selected) {
 function readOnlyNotice(col) {
   return canEdit(col) ? "" : '<div class="notice warn">Peran Anda (' + esc(state.namaRole || ROLES[state.role] || "") + ") hanya dapat melihat bagian ini.</div>";
 }
+/* Pesan teknis mentah (ReferenceError, "x is not defined", dsb.)
+   tidak ditampilkan ke pengguna; pesan server yang bermakna tetap
+   diteruskan apa adanya. */
+function pesanErrorRamah(e) {
+  const pesan = String((e && e.message) || e || "");
+  if (!pesan || /is not defined|is not a function|Cannot read|Cannot set|undefined|null|\[object|SyntaxError|TypeError|ReferenceError/i.test(pesan))
+    return "Data belum dapat dimuat. Silakan tekan Coba lagi; bila tetap gagal, muat ulang halaman.";
+  return pesan;
+}
 async function renderDashView(view) {
   state.dashView = view; renderDashNav();
   const main = $("#dashMain");
@@ -3005,7 +3050,7 @@ async function renderDashView(view) {
     else if (view === "foto-hero") await viewFotoHero(main);
     else if (view === "pengaturan") await viewPengaturan(main);
   } catch (e) {
-    main.innerHTML = '<section class="card"><h2 class="section-title">Gagal memuat</h2><p>' + esc(e.message) + '</p><button class="btn btn-outline" id="dashRetry">Coba lagi</button></section>';
+    main.innerHTML = '<section class="card"><h2 class="section-title">Gagal memuat</h2><p>' + esc(pesanErrorRamah(e)) + '</p><button class="btn btn-outline" id="dashRetry">Coba lagi</button></section>';
     $("#dashRetry").addEventListener("click", () => renderDashView(view));
     if (/token|sesi|login|unauthor/i.test(e.message)) { logout(false); toast("Sesi berakhir, silakan login kembali.", true); }
   }
@@ -3321,6 +3366,12 @@ function distribusiUntukSurat(r, rows, masters) {
     (nomor && nomor !== "-" && normKunciSurat(d.nomorSurat) === nomor &&
       (!perihal || !normKunciSurat(d.judulSurat) || normKunciSurat(d.judulSurat) === perihal)))
     .slice().sort((a, b) => String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
+}
+/* Penerima dihitung "diterima" bila statusnya Diterima atau Selesai
+   (semantik STATUS_DISTRIBUSI; Menunggu/Terkirim belum diterima). */
+function distribusiDiterima(d) {
+  const st = String((d && d.status) || "").trim().toLowerCase();
+  return st === "diterima" || st === "selesai";
 }
 function badgeDistribusiSurat(list) {
   if (!list.length) return '<span class="badge grey">Belum terdistribusi</span>';
