@@ -125,6 +125,8 @@ const state = {
   tahunMelengkapi: null,
   lengkapiBerikut: null,
   ringkasanGagalTahun: {},   // tahun -> true bila pelengkapan bulan gagal (dicoba lagi saat polling)
+  rekapCepatTerakhir: {},    // tahun -> waktu rekapTahun terakhir berhasil
+  rekapCepatBerjalan: {},    // tahun -> true bila rekapTahun sedang berjalan
   skTahunDiinisialisasi: false,
   agenda: null,
   agendaDiperbarui: null,
@@ -1472,8 +1474,9 @@ function pasangStatistikKategoriToggle() {
   if (location.hash === "#statistik-kategori") terbuka = true;
   setStatistikKategoriTerbuka(terbuka, false);
   tombol.addEventListener("click", () => {
-    setStatistikKategoriTerbuka(
-      tombol.getAttribute("aria-expanded") !== "true", true);
+    const buka = tombol.getAttribute("aria-expanded") !== "true";
+    setStatistikKategoriTerbuka(buka, true);
+    if (buka && !DEMO) lengkapiRingkasanBulan();
   });
 }
 function setRiwayatTab(tab) {
@@ -1825,7 +1828,8 @@ function serapDataTahun(data) {
       : rk.perBulan && typeof rk.perBulan === "object"
         ? Object.keys(rk.perBulan).map(ym => Object.assign({ bulan: ym }, rk.perBulan[ym])) : [];
     perBulan.forEach(r => { if (r && r.bulan) catatRingkasan(r.bulan, r.masuk, r.keluar, r.distribusi, r.sk); });
-    if (perBulan.length) state.ringkasanCakupanTahun[String(th)] = true;
+    if (perBulan.length) { state.ringkasanCakupanTahun[String(th)] = true;
+      state.ringkasanGagalTahun[String(th)] = false; }
     const total = rk.total || {};
     state.rekapBackend[th] = {
       tahun: th,
@@ -2067,6 +2071,43 @@ function simpanCacheRingkasan() {
   try { localStorage.setItem(CACHE_RINGKASAN_KEY,
     JSON.stringify({ waktu: Date.now(), data: state.ringkasanBulan })); } catch (e) { /* abaikan */ }
 }
+/* Rekap cepat satu panggilan (backend baru): respons kecil (±5 KB)
+   berisi galeri 12 bulan + total tahun, diminta SEJAJAR dengan data
+   utama agar angka Galeri/Rekap terisi tanpa menunggu publicData
+   besar. Backend lama menolak action ini -> abaikan, pelengkapan
+   bulan-per-bulan tetap jadi cadangan. Di-throttle 5 menit per tahun
+   agar polling tidak menggandakan panggilan; tombol Coba lagi
+   memaksanya. */
+async function muatRekapCepat(th, paksa) {
+  if (DEMO || !th) return false;
+  const kunci = String(th);
+  if (state.rekapCepatBerjalan[kunci]) return false;
+  if (!paksa && state.rekapCepatTerakhir[kunci] &&
+      Date.now() - state.rekapCepatTerakhir[kunci] < 5 * 60 * 1000) return false;
+  state.rekapCepatBerjalan[kunci] = true;
+  try {
+    const data = await api("rekapTahun", { tahun: th });
+    if (!data || (!data.galeriBulan && !data.rekapTahunan)) throw new Error("rekap kosong");
+    serapDataTahun(data);
+    serapRingkasanBackend(data.galeriBulan);
+    state.rekapCepatTerakhir[kunci] = Date.now();
+    state.ringkasanGagalTahun[kunci] = false;
+    simpanCacheRingkasan();
+    isiDropdownBulan(); renderGaleri(); renderStatistikTahun();
+    renderRekapPublik(); renderStatistikKategori();
+    return true;
+  } catch (e) {
+    /* Hanya tandai gagal bila belum ada angka sama sekali untuk tahun
+       ini; data utama/pelengkapan bulan masih bisa mengisinya. */
+    const adaAngka = bulanDalamTahun(th).some(ym => {
+      const r = state.ringkasanBulan[ym] || {}; return r.masuk != null; });
+    if (!adaAngka && !state.publik) {
+      state.ringkasanGagalTahun[kunci] = true;
+      renderGaleri();
+    }
+    return false;
+  } finally { state.rekapCepatBerjalan[kunci] = false; }
+}
 /* Backend lama belum mengirim ringkasanBulan/rekapTahunan: lengkapi jumlah
    bulan-bulan tahun terpilih di latar. Semua bulan diminta PARALEL
    (satu publicData backend lama ±8-14 detik; berurutan per 3 bulan
@@ -2080,6 +2121,12 @@ async function lengkapiRingkasanBulan() {
   const th = state.tahunTerpilih;
   if (state.ringkasanCakupanTahun[String(th)] &&
       bulanDalamTahun(th).every(ym => state.kategoriBulan[ym])) return;
+  /* Ringkasan tahun sudah lengkap dari rekap satu panggilan: jangan
+     lagi meminta publicData bulan-per-bulan hanya untuk statistik
+     kategori selama panelnya tertutup. Membuka panel memanggil
+     fungsi ini lagi untuk melengkapi kategori. */
+  const panelKat = $("#statistikKategoriPanel");
+  if (state.ringkasanCakupanTahun[String(th)] && panelKat && panelKat.hidden) return;
   if (state.melengkapiRingkasan) { state.lengkapiBerikut = th; return; }
   state.melengkapiRingkasan = true;
   state.tahunMelengkapi = th;
@@ -2241,11 +2288,17 @@ function renderGaleri() {
       renderGaleri();
     };
   });
+  const galeriGagal = !!state.ringkasanGagalTahun[String(state.tahunTerpilih)] &&
+    !daftar.some(b => (state.ringkasanBulan[b.ym] || {}).masuk != null);
   const totalOf = ym => { const r = state.ringkasanBulan[ym] || {};
     return (r.masuk != null && r.keluar != null && r.distribusi != null) ? r.masuk + r.keluar + r.distribusi : null; };
   const maks = Math.max(1, ...tampil.map(b => totalOf(b.ym) || 0));
   let urutanEkstra = 0;
-  el.innerHTML = tampil.map(b => {
+  el.innerHTML = (galeriGagal
+    ? '<div class="empty galeri-gagal"><strong>Angka galeri gagal dimuat dari server.</strong>' +
+      '<p class="muted">Periksa koneksi lalu coba lagi.</p>' +
+      '<button type="button" class="btn btn-primary btn-sm" id="galeriCobaLagi">Coba lagi</button></div>'
+    : "") + tampil.map(b => {
     const ekstra = !utama.includes(b.ym);
     const gayaEkstra = ekstra ? ' style="animation-delay:' + Math.min(urutanEkstra++ * 45, 360) + 'ms"' : "";
     const r = state.ringkasanBulan[b.ym] || {};
@@ -2258,6 +2311,13 @@ function renderGaleri() {
       baris("Masuk", r.masuk) + baris("Keluar", r.keluar) + baris("Distribusi", r.distribusi) +
       '<button type="button" class="btn btn-outline btn-sm galeri-btn" data-galeri="' + b.ym + '">Riwayat</button></div>';
   }).join("");
+  const tombolCoba = $("#galeriCobaLagi");
+  if (tombolCoba) tombolCoba.addEventListener("click", () => {
+    state.ringkasanGagalTahun[String(state.tahunTerpilih)] = false;
+    renderGaleri();
+    muatRekapCepat(state.tahunTerpilih, true);
+    loadPublik({ senyap: true });
+  });
   const buka = ym => {
     $("#riwayatBulan").value = ym;
     $("#distribusiBulan").value = ym;
@@ -2572,6 +2632,9 @@ async function loadPublik(opsi) {
   /* Pelengkapan bulan lain TIDAK dimulai di sini: 3 panggilan berat
      paralel terbukti memperlambat data utama (terukur 17 dtk vs 11 dtk
      sendirian). Ia dimulai setelah data utama tampil, di akhir fungsi. */
+  /* Rekap kecil sejajar data utama: angka Galeri/Rekap tampil lebih
+     dulu, tanpa menunggu publicData besar selesai. */
+  muatRekapCepat(tahun);
   state.memuatPublik = true;
   const syncEl = $("#syncInfo"), syncAwal = syncEl.textContent;
   if (state.publik && !DEMO) syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "") + " · memperbarui…";
