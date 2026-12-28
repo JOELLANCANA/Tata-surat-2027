@@ -4604,7 +4604,7 @@ function init() {
   }
   pasangWorkspace();
   loadPublik();
-  setTimeout(() => loadAgenda(false), 8000);
+  setTimeout(() => loadAgenda(false), 2500); /* API agenda terpisah: tidak berebut eksekusi backend surat */
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);
