@@ -1853,3 +1853,13 @@ button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
 .info-berkas-aksi{display:flex;gap:.45rem;flex-wrap:wrap}
 .info-berkas-gambar{display:block;max-width:100%;max-height:320px;border-radius:12px;margin-top:.6rem;object-fit:cover}
 .checkline{display:flex;gap:.45rem;align-items:center;margin-top:.4rem;font-weight:600}
+
+/* Tanda tangan digital penerima distribusi */
+.ttd-digital{margin-top:.8rem}
+.ttd-label{display:block;font-weight:600;margin-bottom:.4rem}
+.ttd-canvas{display:block;width:100%;max-width:640px;height:170px;background:#fff;border:1.5px dashed var(--teal,#007a3d);border-radius:12px;touch-action:none;cursor:crosshair}
+.ttd-pratinjau{display:block;max-width:320px;max-height:120px;background:#fff;border:1px solid var(--line,#e7ddc8);border-radius:10px;padding:.3rem}
+.ttd-mini{display:block;max-width:120px;max-height:44px;background:#fff;border:1px solid var(--line,#e7ddc8);border-radius:6px;margin-bottom:.2rem}
+.ttd-cetak{max-width:150px;max-height:56px;object-fit:contain}
+.sel-ttd-cetak{text-align:center;min-width:110px}
+@media (max-width:640px){.ttd-canvas{height:190px}}

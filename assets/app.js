@@ -3180,11 +3180,17 @@ function kopCetakHtml(judul, subjudul) {
 }
 function tabelPenerimaHtml(penerima) {
   return '<table class="laporan penerima"><thead><tr><th>No</th><th>Nama Penerima</th><th>Jabatan</th>' +
-    "<th>Instansi / Fakultas / Unit Kerja</th><th>Tanggal Distribusi</th><th>Status</th><th>Petugas Pengirim</th></tr></thead><tbody>" +
-    penerima.map((r, i) => "<tr><td>" + (i + 1) + "</td><td>" + esc(r.namaPenerima || "-") + "</td><td>" +
-      esc(r.jabatan || "-") + "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" +
-      esc(tglIndo(r.tanggal)) + "</td><td>" + esc(r.status || "-") + "</td><td>" +
-      esc(r.petugasPengirim || "-") + "</td></tr>").join("") +
+    "<th>Instansi / Fakultas / Unit Kerja</th><th>Tanggal Distribusi</th><th>Status</th><th>Petugas Pengirim</th><th>Tanda Tangan Penerima</th></tr></thead><tbody>" +
+    penerima.map((r, i) => {
+      const ttd = urlFotoCetak(r.tandaTanganUrl);
+      return "<tr><td>" + (i + 1) + "</td><td>" + esc(r.namaPenerima || "-") + "</td><td>" +
+        esc(r.jabatan || "-") + "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" +
+        esc(tglIndo(r.tanggal)) + "</td><td>" + esc(r.status || "-") + "</td><td>" +
+        esc(r.petugasPengirim || "-") + '</td><td class="sel-ttd-cetak">' +
+        (ttd ? '<img class="ttd-cetak" src="' + esc(ttd) + '" alt="Tanda tangan ' +
+          esc(r.namaPenerima || "penerima") + '" onerror="this.replaceWith(document.createTextNode(\'-\'))">'
+          : "-") + "</td></tr>";
+    }).join("") +
     "</tbody></table>";
 }
 function grupDistribusiHtml(g, nomorUrut, denganFoto) {
@@ -3261,13 +3267,20 @@ function badgeDistribusiSurat(list) {
     esc(unit.slice(0, 2).join(", ") + (unit.length > 2 ? " +" + (unit.length - 2) + " unit lain" : "")) +
     " · " + diterima + "/" + list.length + " diterima</span>";
 }
+function tandaTanganSelHtml(r) {
+  if (!r || !r.tandaTanganUrl) return "-";
+  const src = urlFotoCetak(r.tandaTanganUrl);
+  return (src ? '<img class="ttd-mini" src="' + esc(src) + '" alt="Tanda tangan ' +
+      esc(r.namaPenerima || "penerima") + '" loading="lazy" onerror="this.remove()">' : "") +
+    '<a href="' + esc(r.tandaTanganUrl) + '" target="_blank" rel="noopener">Tanda tangan</a>';
+}
 function daftarDistribusiHtml(list) {
   if (!list.length) return '<p class="muted small">Belum ada catatan distribusi untuk surat ini.</p>';
-  return '<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Penerima</th><th>Unit / Instansi</th><th>Petugas</th><th>Status</th></tr></thead><tbody>' +
+  return '<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Penerima</th><th>Unit / Instansi</th><th>Petugas</th><th>Status</th><th>Tanda Tangan</th></tr></thead><tbody>' +
     list.map(d => "<tr><td>" + tglSingkat(d.tanggal) + "</td><td>" + esc(d.namaPenerima || "-") +
       (d.jabatan ? "<br><span class='muted small'>" + esc(d.jabatan) + "</span>" : "") + "</td><td>" +
       esc(d.instansiPenerima || "-") + "</td><td>" + esc(d.petugasPengirim || "-") + "</td><td>" +
-      badgeStatus(d.status) + "</td></tr>").join("") + "</tbody></table></div>";
+      badgeStatus(d.status) + "</td><td>" + tandaTanganSelHtml(d) + "</td></tr>").join("") + "</tbody></table></div>";
 }
 
 function confirmDelete(label, onYes) {
@@ -3318,10 +3331,11 @@ function updateDistribusiSurat(col, r) {
     '<label>Tanggal Distribusi<input name="tanggal" type="date" required value="' + hariIni() + '"></label>' +
     '<label>Status<select name="status">' + options(STATUS_DISTRIBUSI, "Diterima") + "</select></label>" +
     '<label>Petugas Pengirim<input name="petugasPengirim" value="Irfani"></label>' +
-    "</div></form>",
+    "</div>" + tandaTanganHtml() + "</form>",
     '<button type="button" class="btn btn-primary" id="btnSimpanUpdDist">Simpan Update Distribusi</button>' +
     '<button type="button" class="btn btn-outline" data-close-modal>Batal</button>', true);
   const form = $("#updDistForm");
+  const ttdUpd = pasangTandaTangan(form.querySelector(".ttd-digital"), "");
   form.penerimaPilihan.addEventListener("change", () => {
     const p = penerima.find(x => x.id === form.penerimaPilihan.value); if (!p) return;
     form.namaPenerima.value = p.nama || ""; form.jabatan.value = p.jabatan || "";
@@ -3346,14 +3360,23 @@ function updateDistribusiSurat(col, r) {
           fotoUrl: r.lampiranUrl || "", petugasPengirim: form.petugasPengirim.value || "Irfani", catatan: ""
         }})).record;
       }
-      await api("save", { collection: "distribusi", record: {
+      let tandaTanganUrl = "";
+      if (ttdUpd.adaBaru()) {
+        btn.textContent = "Mengunggah tanda tangan…";
+        tandaTanganUrl = await ttdUpd.unggah(nama);
+        btn.textContent = "Menyimpan…";
+      }
+      const tersimpanUpd = (await api("save", { collection: "distribusi", record: {
         id: "", suratDistribusiId: master.id || "", nomorSurat: r.nomorSurat || "", judulSurat: r.perihal || "",
         tanggal: tanggal, namaPenerima: nama, jabatan: form.jabatan.value || "",
         instansiPenerima: unit, petugasPengirim: form.petugasPengirim.value || "Irfani",
-        status: form.status.value, lampiranUrl: r.lampiranUrl || ""
-      }});
+        status: form.status.value, lampiranUrl: r.lampiranUrl || "",
+        tandaTanganUrl: tandaTanganUrl
+      }})).record;
       closeModal();
-      toast("Surat ditandai terdistribusi ke " + unit + ".");
+      toast(periksaTandaTanganTersimpan(tersimpanUpd, tandaTanganUrl)
+        ? "Surat ditandai terdistribusi ke " + unit + "."
+        : PESAN_TTD_BACKEND_LAMA, !periksaTandaTanganTersimpan(tersimpanUpd, tandaTanganUrl));
       await Promise.all([fetchList("distribusi", "", "", state.tahunTerpilih, 5000).catch(() => []),
         fetchList("surat_distribusi", "", "", state.tahunTerpilih, 5000).catch(() => [])]);
       renderDashView(masuk ? "masuk" : "keluar");
@@ -3556,6 +3579,89 @@ async function viewSurat(main, col) {
   });
 }
 
+
+/* ---------- Tanda tangan digital penerima distribusi ----------
+   Kotak gambar canvas bawaan (tanpa pustaka): penerima menggambar
+   dengan jari di ponsel/APK atau mouse di PC. touch-action:none agar
+   halaman tidak ikut menggulir saat menggambar. Hasil PNG kecil
+   diunggah privat ke Drive (kategori tanda_tangan_distribusi) dan
+   tautannya disimpan di field tandaTanganUrl record distribusi
+   penerima itu sendiri. Tidak pernah tampil di landing publik. */
+function tandaTanganHtml() {
+  return '<div class="ttd-digital"><span class="ttd-label">Tanda Tangan Penerima <span class="muted small">(opsional — gambar dengan jari/mouse)</span></span>' +
+    '<div class="ttd-ada" hidden><img class="ttd-pratinjau" alt="Tanda tangan penerima tersimpan">' +
+    '<div class="form-actions"><button type="button" class="btn btn-outline btn-sm ttd-ganti">Ganti tanda tangan</button>' +
+    '<button type="button" class="btn btn-danger btn-sm ttd-hapus-ada">Hapus tanda tangan</button></div></div>' +
+    '<div class="ttd-gambar"><canvas class="ttd-canvas" width="640" height="240" aria-label="Kotak tanda tangan penerima"></canvas>' +
+    '<div class="form-actions"><button type="button" class="btn btn-outline btn-sm ttd-ulangi">Hapus / Ulangi</button>' +
+    '<span class="muted small ttd-status">Belum ada tanda tangan.</span></div></div></div>';
+}
+function pasangTandaTangan(wadah, urlAwal) {
+  const kotakAda = wadah.querySelector(".ttd-ada"), kotakGambar = wadah.querySelector(".ttd-gambar");
+  const canvas = wadah.querySelector(".ttd-canvas"), status = wadah.querySelector(".ttd-status");
+  const ctx = canvas.getContext("2d");
+  ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#17201b";
+  let menggambar = false, adaCoretan = false, titikTerakhir = null;
+  const ctrl = { urlAwal: urlAwal || "", dihapus: false,
+    adaBaru: () => adaCoretan,
+    async unggah(namaPenerima) {
+      if (!adaCoretan) return ctrl.dihapus ? "" : ctrl.urlAwal;
+      const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+      if (!blob) throw new Error("Gagal membuat gambar tanda tangan. Coba ulangi.");
+      const nama = "tanda-tangan-" + String(namaPenerima || "penerima").trim().toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) + "-" + Date.now() + ".png";
+      const hasil = await uploadFile(new File([blob], nama, { type: "image/png" }),
+        "tanda_tangan_distribusi");
+      return hasil.url;
+    } };
+  const posisi = e => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * canvas.width / r.width,
+             y: (e.clientY - r.top) * canvas.height / r.height };
+  };
+  canvas.addEventListener("pointerdown", e => {
+    e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+    menggambar = true; titikTerakhir = posisi(e);
+    ctx.beginPath(); ctx.moveTo(titikTerakhir.x, titikTerakhir.y);
+    ctx.lineTo(titikTerakhir.x + 0.1, titikTerakhir.y + 0.1); ctx.stroke();
+    adaCoretan = true; status.textContent = "Tanda tangan terisi — tersimpan saat distribusi disimpan.";
+  });
+  canvas.addEventListener("pointermove", e => {
+    if (!menggambar) return;
+    e.preventDefault();
+    const t = posisi(e);
+    ctx.beginPath(); ctx.moveTo(titikTerakhir.x, titikTerakhir.y);
+    ctx.lineTo(t.x, t.y); ctx.stroke();
+    titikTerakhir = t;
+  });
+  const berhenti = () => { menggambar = false; };
+  canvas.addEventListener("pointerup", berhenti);
+  canvas.addEventListener("pointercancel", berhenti);
+  wadah.querySelector(".ttd-ulangi").addEventListener("click", () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    adaCoretan = false; status.textContent = "Belum ada tanda tangan.";
+  });
+  if (urlAwal) {
+    kotakAda.hidden = false; kotakGambar.hidden = true;
+    wadah.querySelector(".ttd-pratinjau").src = urlFotoCetak(urlAwal) || urlAwal;
+    wadah.querySelector(".ttd-ganti").addEventListener("click", () => {
+      kotakAda.hidden = true; kotakGambar.hidden = false;
+      status.textContent = "Gambar tanda tangan baru, atau kosongkan untuk membatalkan ganti.";
+    });
+    wadah.querySelector(".ttd-hapus-ada").addEventListener("click", () => {
+      ctrl.dihapus = true; kotakAda.hidden = true; kotakGambar.hidden = false;
+      status.textContent = "Tanda tangan lama akan dihapus saat disimpan. Gambar baru bila ingin mengganti.";
+    });
+  }
+  return ctrl;
+}
+/* Backend lama membuang field tandaTanganUrl diam-diam; deteksi dari
+   record balikan agar petugas tidak mengira tanda tangan tersimpan. */
+function periksaTandaTanganTersimpan(recordBalikan, urlTandaTangan) {
+  return !urlTandaTangan || (recordBalikan && recordBalikan.tandaTanganUrl === urlTandaTangan);
+}
+const PESAN_TTD_BACKEND_LAMA = "Distribusi tersimpan, tetapi tanda tangan belum ikut tersimpan karena backend Code.gs terbaru belum terdeploy. Setelah Code.gs terbaru ditempel dan di-deploy versi baru, tambahkan tanda tangan lewat Arsip Distribusi.";
+
 /* Distribusi dua tahap */
 async function viewDistribusi(main) {
   const editable = canEdit("distribusi");
@@ -3624,7 +3730,9 @@ async function viewDistribusi(main) {
       '<label>Instansi Penerima<input class="r-instansi" list="unitListDist" placeholder="Pilih fakultas/unit atau ketik manual"></label>' +
       '<label>Tanggal Distribusi<input class="r-tanggal" type="date" value="' + hariIni() + '"></label>' +
       '<label>Status<select class="r-status">' + options(STATUS_DISTRIBUSI, "Terkirim") + "</select></label>" +
-      '</div><div class="form-actions"><button type="button" class="btn btn-danger btn-sm r-hapus">Hapus baris</button></div>';
+      "</div>" + tandaTanganHtml() +
+      '<div class="form-actions"><button type="button" class="btn btn-danger btn-sm r-hapus">Hapus baris</button></div>';
+    div._ttd = pasangTandaTangan(div.querySelector(".ttd-digital"), "");
     div.querySelector(".r-pilihan").addEventListener("change", e => {
       const p = penerima.find(x => x.id === e.target.value); if (!p) return;
       div.querySelector(".r-nama").value = p.nama || "";
@@ -3646,24 +3754,71 @@ async function viewDistribusi(main) {
     const btn = e.target.querySelector('[type="submit"]');
     btn.disabled = true; btn.textContent = "Menyimpan…";
     try {
+      let ttdBelumTersimpan = false;
       for (const row of rows) {
-        await api("save", { collection: "distribusi", record: {
+        const namaPenerima = row.querySelector(".r-nama").value;
+        let tandaTanganUrl = "";
+        if (row._ttd && row._ttd.adaBaru()) {
+          btn.textContent = "Mengunggah tanda tangan " + namaPenerima + "…";
+          tandaTanganUrl = await row._ttd.unggah(namaPenerima);
+          btn.textContent = "Menyimpan…";
+        }
+        const tersimpan = (await api("save", { collection: "distribusi", record: {
           id: "", suratDistribusiId: sd.id, nomorSurat: sd.nomorSurat, judulSurat: sd.perihal,
           tanggal: row.querySelector(".r-tanggal").value || hariIni(),
-          namaPenerima: row.querySelector(".r-nama").value,
+          namaPenerima: namaPenerima,
           jabatan: row.querySelector(".r-jabatan").value,
           instansiPenerima: row.querySelector(".r-instansi").value,
           petugasPengirim: sd.petugasPengirim || "Irfani",
           status: row.querySelector(".r-status").value,
-          lampiranUrl: sd.fotoUrl || ""
-        }});
+          lampiranUrl: sd.fotoUrl || "",
+          tandaTanganUrl: tandaTanganUrl
+        }})).record;
+        if (!periksaTandaTanganTersimpan(tersimpan, tandaTanganUrl)) ttdBelumTersimpan = true;
       }
       state.suratDistribusiAktif = null;
-      toast("Distribusi tersimpan untuk " + rows.length + " penerima.");
+      toast(ttdBelumTersimpan ? PESAN_TTD_BACKEND_LAMA
+        : "Distribusi tersimpan untuk " + rows.length + " penerima.", ttdBelumTersimpan);
       renderDashView("arsip-distribusi");
     } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = "Simpan Distribusi ke Semua Penerima"; }
   });
 }
+
+/* Tambah/ganti/hapus tanda tangan penerima dari Arsip Distribusi —
+   untuk penerima lama atau yang saat distribusi belum sempat tanda
+   tangan. Hanya peran pengelola distribusi (tombol hanya tampil
+   untuk mereka; server menegakkan hak tulis collection distribusi). */
+function editTandaTanganDistribusi(r) {
+  openModal("Tanda Tangan Penerima",
+    '<p class="muted small"><strong>' + esc(r.namaPenerima || "-") + "</strong>" +
+    (r.jabatan ? " · " + esc(r.jabatan) : "") +
+    (r.instansiPenerima ? " · " + esc(r.instansiPenerima) : "") +
+    "<br>" + esc(r.judulSurat || r.nomorSurat || "") + " · " + esc(tglIndo(r.tanggal)) + "</p>" +
+    tandaTanganHtml(),
+    '<button type="button" class="btn btn-primary" id="btnSimpanTtd">Simpan Tanda Tangan</button>' +
+    '<button type="button" class="btn btn-outline" data-close-modal>Batal</button>', true);
+  const ctrl = pasangTandaTangan($(".modal .ttd-digital"), r.tandaTanganUrl || "");
+  $("#btnSimpanTtd").addEventListener("click", async e => {
+    const btn = e.target; btn.disabled = true; btn.textContent = "Menyimpan…";
+    try {
+      const url = await ctrl.unggah(r.namaPenerima);
+      const tersimpan = (await api("save", { collection: "distribusi",
+        record: Object.assign({}, r, { tandaTanganUrl: url }) })).record;
+      closeModal();
+      if (!periksaTandaTanganTersimpan(tersimpan, url)) {
+        toast(PESAN_TTD_BACKEND_LAMA, true);
+      } else {
+        toast(url ? "Tanda tangan " + (r.namaPenerima || "penerima") + " tersimpan."
+                  : "Tanda tangan dihapus.");
+      }
+      renderDashView("arsip-distribusi");
+    } catch (err) {
+      btn.disabled = false; btn.textContent = "Simpan Tanda Tangan";
+      toast(err.message, true);
+    }
+  });
+}
+
 async function viewArsipDistribusi(main) {
   const editable = canEdit("distribusi");
   await Promise.all([
@@ -3706,7 +3861,7 @@ async function viewArsipDistribusi(main) {
           " · Petugas: " + esc(g.petugasPengirim || "-") +
           " · " + g.penerima.length.toLocaleString("id-ID") + " penerima</p></div>" +
           '<button class="btn btn-outline btn-sm" type="button" data-cetak-surat="' + gi + '">Cetak per Surat</button></div>' +
-          '<div class="table-wrap"><table><thead><tr><th>Tgl</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th>' +
+          '<div class="table-wrap"><table><thead><tr><th>Tgl</th><th>Penerima</th><th>Instansi</th><th>Petugas</th><th>Status</th><th>Tanda Tangan</th>' +
           (editable ? "<th>Aksi</th>" : "") + "</tr></thead><tbody>" +
           g.penerima.map(r => "<tr><td>" + tglSingkat(r.tanggal) + "</td><td>" + esc(r.namaPenerima) +
             (r.jabatan ? "<br><span class='muted small'>" + esc(r.jabatan) + "</span>" : "") +
@@ -3714,8 +3869,10 @@ async function viewArsipDistribusi(main) {
             "</td><td>" + esc(r.instansiPenerima || "-") + "</td><td>" + esc(r.petugasPengirim || "-") + "</td><td>" +
             (editable
               ? '<select data-status="' + esc(r.id) + '" aria-label="Status distribusi">' + options(STATUS_DISTRIBUSI, r.status || "Menunggu") + "</select>"
-              : badgeStatus(r.status)) + "</td>" +
-            (editable ? '<td><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></td>' : "") +
+              : badgeStatus(r.status)) + "</td><td>" + tandaTanganSelHtml(r) + "</td>" +
+            (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-ttd="' + esc(r.id) + '">' +
+              (r.tandaTanganUrl ? "Ganti Tanda Tangan" : "Tanda Tangan") +
+              '</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") +
             "</tr>").join("") + "</tbody></table></div></article>").join("")
       : '<div class="empty">Tidak ada data distribusi tahun ' + esc(hasil.tahun) + (bulan ? " pada " + esc(namaBulanYm(bulan)) : "") + '.</div>';
     labeliTabelDashboard($("#adList"));
@@ -3725,6 +3882,10 @@ async function viewArsipDistribusi(main) {
       const r = hasil.rows.find(x => x.id === sel.dataset.status);
       try { await api("save", { collection: "distribusi", record: Object.assign({}, r, { status: sel.value }) }); r.status = sel.value; toast("Status diperbarui."); }
       catch (e) { toast(e.message, true); }
+    }));
+    $$("#adList [data-ttd]").forEach(b => b.addEventListener("click", () => {
+      const r = hasil.rows.find(x => x.id === b.dataset.ttd);
+      if (r) editTandaTanganDistribusi(r);
     }));
     $$("#adList [data-del]").forEach(b => b.addEventListener("click", () =>
       confirmDelete("distribusi ke " + (hasil.rows.find(x => x.id === b.dataset.del) || {}).namaPenerima, async () => {

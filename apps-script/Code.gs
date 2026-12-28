@@ -88,7 +88,7 @@ var COLLECTIONS = {
     sheet: 'Distribusi',
     fields: ['id', 'suratDistribusiId', 'nomorSurat', 'judulSurat', 'tanggal',
       'namaPenerima', 'jabatan', 'instansiPenerima', 'petugasPengirim',
-      'status', 'lampiranUrl', 'createdAt', 'updatedAt']
+      'status', 'lampiranUrl', 'tandaTanganUrl', 'createdAt', 'updatedAt']
   },
   arsip_sk: {
     sheet: 'Arsip SK',
@@ -147,6 +147,8 @@ var WRITE_PERMISSIONS = {
 var UPLOAD_PERMISSIONS = {
   sk: ['super_admin', 'admin_sk'],
   foto_distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
+  // Tanda tangan digital penerima distribusi: privat, peran distribusi.
+  tanda_tangan_distribusi: ['super_admin', 'admin_distribusi', 'admin_masuk', 'admin_keluar'],
   // Foto hero landing page: hanya Super Admin.
   foto_hero: ['super_admin'],
   // Berkas Informasi Terbaru (edaran/undangan): semua admin, publik unduh.
@@ -780,6 +782,7 @@ function uploadFile_(token, payload) {
   var folder = DriveApp.getFolderById(driveFolderId_());
   var subfolderName = kategori === 'sk' ? 'SK'
     : kategori === 'foto_distribusi' ? 'Foto Distribusi'
+    : kategori === 'tanda_tangan_distribusi' ? 'Tanda Tangan Distribusi'
     : kategori === 'foto_hero' ? 'Foto Hero'
     : kategori === 'informasi' ? 'Informasi Terbaru'
     : kategori === 'lampiran' ? 'Lampiran Surat'
@@ -1956,6 +1959,12 @@ function sinkronDistribusiSheet() {
         return nomor + '|' + normalizeDate_(r.tanggal || '') + '|' + penerima +
           '|' + String(r.instansiPenerima || '').trim().toLowerCase() +
           '|' + String(r.jabatan || '').trim().toLowerCase();
+      },
+      function (lama, baru) {
+        // Tanda tangan digital penerima tidak ada di sumber sinkron;
+        // pertahankan yang sudah digambar admin agar tidak terhapus.
+        if (lama.tandaTanganUrl) baru.tandaTanganUrl = lama.tandaTanganUrl;
+        return baru;
       });
 
     var keterangan = 'Surat distribusi: ' + hasilMaster.baru + ' baru, ' +
