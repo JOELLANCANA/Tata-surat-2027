@@ -5,7 +5,7 @@
 const CFG = window.TATASURAT_CONFIG || {};
 const API_URL = (CFG.API_URL || "").trim();
 const DEMO = !API_URL;
-const LOGO = "https://upload.wikimedia.org/wikipedia/commons/a/af/Lambang_UIN_Ar-Raniry.png";
+const LOGO = "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/af/Lambang_UIN_Ar-Raniry.png/250px-Lambang_UIN_Ar-Raniry.png";
 const NAMA_INSTANSI = CFG.NAMA_INSTANSI || "UIN Ar-Raniry Banda Aceh";
 
 const ROLES = {
@@ -2043,7 +2043,7 @@ function isiDropdownBulan() {
   selR.value = nilaiR; selD.value = nilaiD;
 }
 const CACHE_RINGKASAN_KEY = "tatasurat_ringkasan_bulan_v2";
-const RINGKASAN_SEGAR_MS = 60 * 60 * 1000;
+const RINGKASAN_SEGAR_MS = 12 * 60 * 60 * 1000;
 /* Cache ringkasan bulan: tampilkan dulu angka terakhir yang diketahui
    (stale-while-revalidate, maks. 7 hari), lalu segarkan di latar.
    hanyaKosong=true agar angka segar yang sudah dimuat tidak tertimpa. */
@@ -2085,6 +2085,11 @@ async function lengkapiRingkasanBulan() {
   state.tahunMelengkapi = th;
   renderStatistikKategori();
   const segarkan = () => { isiDropdownBulan(); renderGaleri(); renderStatistikTahun(); renderRekapPublik(); renderArsipTercatat(); renderStatistikKategori(); };
+  /* Render per gelombang digabung (maks. ~2x/detik) agar PC/ponsel
+     tidak tersendat menggambar ulang 6 seksi tiap bulan tiba. */
+  let segarTimer = null;
+  const segarkanTunda = () => { if (segarTimer) return;
+    segarTimer = setTimeout(() => { segarTimer = null; segarkan(); }, 450); };
   try {
     const waktuCache = muatCacheRingkasan(true);
     segarkan();
@@ -2095,7 +2100,7 @@ async function lengkapiRingkasanBulan() {
       return r.masuk == null || r.keluar == null || r.distribusi == null ||
         !state.kategoriBulan[ym];
     };
-    let target = bulanDalamTahun(th).filter(belumLengkap);
+    let target = bulanDalamTahun(th).filter(belumLengkap).sort().reverse(); /* bulan terbaru dulu: galeri 3 bulan terakhir terisi pertama */
     if (!target.length && waktuCache && Date.now() - waktuCache > RINGKASAN_SEGAR_MS) {
       /* Cache lengkap tetapi basi: segarkan semua bulan tahun ini di
          latar (angka cache tetap tampil selama penyegaran). */
@@ -2139,10 +2144,10 @@ async function lengkapiRingkasanBulan() {
           } catch (e) { /* dicoba lagi pada percobaan/polling berikutnya */ }
         }));
         simpanCacheRingkasan();
-        segarkan();
+        segarkanTunda();
         await new Promise(res => setTimeout(res, 120));
       }
-      target = bulanDalamTahun(th).filter(belumLengkap);
+      target = bulanDalamTahun(th).filter(belumLengkap).sort().reverse();
     }
     state.ringkasanGagalTahun[String(th)] =
       bulanDalamTahun(th).some(belumLengkap) && !state.ringkasanCakupanTahun[String(th)];
@@ -2564,9 +2569,9 @@ async function loadPublik(opsi) {
     if (cache) terapkanPublik(cache, bulan, bulanDist, tahun);
     else if (!senyap) skeletonPublik();
   }
-  /* Lengkapi bulan-bulan tahun terpilih berjalan paralel sejak awal;
-     bulan yang sama dengan muatan ini digabung oleh dedupe api(). */
-  lengkapiRingkasanBulan();
+  /* Pelengkapan bulan lain TIDAK dimulai di sini: 3 panggilan berat
+     paralel terbukti memperlambat data utama (terukur 17 dtk vs 11 dtk
+     sendirian). Ia dimulai setelah data utama tampil, di akhir fungsi. */
   state.memuatPublik = true;
   const syncEl = $("#syncInfo"), syncAwal = syncEl.textContent;
   if (state.publik && !DEMO) syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "") + " · memperbarui…";
@@ -2623,13 +2628,13 @@ async function loadPublik(opsi) {
    (baru tercatat/terkirim dan perubahan status) untuk banner
    notifikasi di atas landing page (dan di APK). */
 setInterval(() => {
-  if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
+  if (!document.hidden && !$("#landing").hidden && !DEMO && !state.melengkapiRingkasan && !state.memuatPublik) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
   /* Agenda digeser 20 detik agar tidak berebut jaringan/CPU dengan
      publicData; datanya sendiri cukup segar 5 menit. */
   setTimeout(() => { if (!document.hidden && !$("#landing").hidden) loadAgenda(false); }, 20000);
 }, 45000);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !$("#landing").hidden && !DEMO) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
+  if (!document.hidden && !$("#landing").hidden && !DEMO && !state.melengkapiRingkasan && !state.memuatPublik) { loadPublik({ senyap: true }); cekDistribusiTerkini(); }
 });
 /* Kalender agenda */
 function renderDaftarLibur() {
@@ -4599,7 +4604,7 @@ function init() {
   }
   pasangWorkspace();
   loadPublik();
-  setTimeout(() => loadAgenda(false), 2500);
+  setTimeout(() => loadAgenda(false), 8000);
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);
