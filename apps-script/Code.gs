@@ -779,7 +779,15 @@ function uploadFile_(token, payload) {
     throw new Error('File terlalu besar (maksimal sekitar 10 MB).');
   }
 
-  var folder = DriveApp.getFolderById(driveFolderId_());
+  var folder;
+  try {
+    folder = DriveApp.getFolderById(driveFolderId_());
+  } catch (errDrive) {
+    throw new Error('Backend belum bisa mengakses Google Drive. ' +
+      'Buka editor Apps Script, jalankan fungsi setup() sekali dan ' +
+      'izinkan akses Drive (Review permissions > Allow), lalu ' +
+      'Deploy > Manage deployments > Edit > New version > Deploy.');
+  }
   var subfolderName = kategori === 'sk' ? 'SK'
     : kategori === 'foto_distribusi' ? 'Foto Distribusi'
     : kategori === 'tanda_tangan_distribusi' ? 'Tanda Tangan Distribusi'
@@ -793,13 +801,25 @@ function uploadFile_(token, payload) {
   var blob = Utilities.newBlob(bytes, mime, nama);
   var file = subfolder.createFile(blob);
 
+  var peringatanBerbagi = '';
   if (kategori === 'sk' || kategori === 'foto_hero' || kategori === 'informasi') {
     // PDF SK, foto hero, dan berkas Informasi Terbaru untuk publik.
     // Kategori lain (foto distribusi, lampiran) tetap privat.
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    // Berkas SUDAH tersimpan di folder pusat pada titik ini; penolakan
+    // berbagi publik (kebijakan domain kampus sering melarang
+    // anyone-with-link) tidak boleh menggagalkan seluruh simpan —
+    // berkas tetap mewarisi berbagi folder pusatnya.
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (errBerbagi) {
+      peringatanBerbagi = 'Berkas tersimpan di Drive, tetapi berbagi ' +
+        'publiknya ditolak kebijakan domain; tautan mengikuti ' +
+        'pengaturan folder pusat.';
+    }
   }
 
-  return { fileId: file.getId(), url: file.getUrl(), kategori: kategori, ukuranBerkas: file.getSize() };
+  return { fileId: file.getId(), url: file.getUrl(), kategori: kategori,
+    ukuranBerkas: file.getSize(), peringatanBerbagi: peringatanBerbagi };
 }
 
 function getOrCreateSubfolder_(parent, name) {

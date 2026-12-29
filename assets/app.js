@@ -897,7 +897,17 @@ async function apiMentah(action, payload, opsi) {
   let json;
   try { json = await res.json(); } catch (e) { throw new Error("Respons server tidak valid (HTTP " + res.status + ")."); }
   if (!json || json.ok !== true) {
-    const err = new Error((json && json.error) || "Permintaan gagal.");
+    let pesan = (json && json.error) || "Permintaan gagal.";
+    /* Backend lama melempar error Drive mentah ("Akses ditolak:
+       DriveApp.") padahal berkasnya sering sudah masuk folder pusat
+       dan yang ditolak hanya berbagi publiknya. Tampilkan langkah
+       persisnya, bukan pesan teknis. */
+    if (/DriveApp|Akses ditolak/i.test(pesan))
+      pesan = "Berkas belum dapat disimpan ke Google Drive. Backend " +
+        "perlu izin Drive: buka editor Apps Script, jalankan setup() " +
+        "sekali dan izinkan akses Drive, lalu deploy versi baru. " +
+        "Sesudah itu coba simpan lagi.";
+    const err = new Error(pesan);
     err.dariServer = true; throw err;
   }
   if (action === "save" || action === "delete" || action === "uploadFile") {
@@ -978,6 +988,7 @@ async function uploadFile(file, kategori, onProgress) {
       }
       const hasil = await api("uploadFile", payload);
       if (!hasil || !hasil.url) throw new Error("Server tidak mengembalikan tautan berkas. Coba lagi.");
+      if (hasil.peringatanBerbagi) toast(hasil.peringatanBerbagi);
       if (timer) clearInterval(timer);
       if (onProgress) onProgress(100);
       return hasil;
