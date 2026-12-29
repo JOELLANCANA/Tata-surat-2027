@@ -2955,8 +2955,9 @@ function labeliTabelDashboard(root) {
    permintaan yang sama tidak diduplikasi selagi berjalan. */
 const cacheListAdmin = new Map(); // kunci -> {rows, waktu, janji}
 const CACHE_LIST_TTL_MS = 45000;
-function fetchList(collection, cari, bulan, tahun, limit) {
+function fetchList(collection, cari, bulan, tahun, limit, segar) {
   const kunci = [collection, cari || "", bulan || "", tahun || "", limit || 500].join("|");
+  if (segar) cacheListAdmin.delete(kunci);
   const entri = cacheListAdmin.get(kunci);
   const ambil = () => {
     if (entri && entri.janji) return entri.janji;
@@ -4338,6 +4339,10 @@ async function viewPengumuman(main) {
   }));
   if (!editable) return;
   const batal = $("#pengBatal"); if (batal) batal.addEventListener("click", () => { state.editId[col] = ""; renderDashView("pengumuman"); });
+  /* Berkas yang sudah terunggah pada percobaan simpan sebelumnya dipakai
+     ulang bila Simpan ditekan lagi (mis. simpan catatan gagal sesudah
+     upload berhasil), agar tidak lahir salinan dobel di Drive. */
+  let berkasSiap = null, idSiap = edit.id || "";
   $("#pengForm").addEventListener("submit", async e => {
     e.preventDefault();
     const fd = new FormData(e.target), btn = e.target.querySelector('[type="submit"]');
@@ -4345,28 +4350,58 @@ async function viewPengumuman(main) {
     try {
       let berkas = fd.get("hapusBerkas") ? null : infoEdit.berkas;
       const file = fd.get("berkasInfo");
-      if (file && file.size) {
+      if (file && file.size && berkasSiap && berkasSiap.nama === file.name &&
+          Number(berkasSiap.ukuran) === file.size) {
+        berkas = berkasSiap;
+      } else if (file && file.size) {
         if (!/\.(pdf|docx?|xlsx?|jpe?g|png|webp|gif|bmp)$/i.test(file.name || ""))
           throw new Error("Berkas harus PDF, Word, Excel, atau gambar.");
         btn.textContent = "Mengunggah berkas ke Drive…";
         const up = await uploadFile(file, "informasi");
         berkas = { url: up.url, nama: file.name, ukuran: up.ukuranBerkas || file.size };
+        berkasSiap = berkas;
         btn.textContent = "Menyimpan…";
       }
       const kategori = fd.get("kategoriInfo") || "Pengumuman";
-      const record = { id: edit.id || "", judul: fd.get("judul"),
+      /* id dibuat di klien sebelum simpan pertama: pengulangan simpan
+         (jaringan putus/timeout sesudah upload) menimpa baris yang sama,
+         bukan membuat catatan dobel. */
+      if (!idSiap) idSiap = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID() : "info-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+      const record = { id: idSiap, judul: fd.get("judul"),
         isi: isiDenganBerkasInfo(fd.get("isi"), berkas, kategori),
         tanggal: fd.get("tanggal"), aktif: fd.get("aktif") === "true",
         kategoriInfo: kategori,
         berkasUrl: berkas ? berkas.url : "", namaBerkas: berkas ? berkas.nama : "",
         ukuranBerkas: berkas ? berkas.ukuran : "" };
-      const saved = (await api("save", { collection: col, record: record })).record || record;
+      /* Simpan catatan dicoba ulang bila koneksi putus/timeout: berkas
+         sudah di Drive, jadi catatan tidak boleh hilang hanya karena
+         satu panggilan simpan gagal di tengah jalan. id yang sama
+         membuat pengulangan aman (upsert). Penolakan server tidak
+         diulang. */
+      let saved = null, galatSimpan = null;
+      for (let percobaan = 1; percobaan <= 3 && !saved; percobaan++) {
+        try { saved = (await api("save", { collection: col, record: record })).record || record; }
+        catch (e) {
+          galatSimpan = e;
+          if (e && e.dariServer) break;
+          if (percobaan < 3) await new Promise(r => setTimeout(r, percobaan * 2000));
+        }
+      }
+      if (!saved) throw galatSimpan || new Error("Informasi belum tersimpan. Tekan Simpan Informasi lagi.");
       if (berkas) {
-        /* Baca balik: pastikan tautan berkas benar-benar tercatat agar
-           tombol Unduh tampil untuk publik, bukan hanya terunggah. */
-        const cek = pengumumanTampil(await fetchList(col)).find(r => r.id === (saved.id || edit.id));
-        const infoCek = cek ? parseInfoTerbaru(cek) : null;
-        if (!infoCek || !infoCek.berkas || infoCek.berkas.url !== berkas.url)
+        /* Baca balik segar (tanpa cache daftar admin): pastikan tautan
+           berkas benar-benar tercatat agar tombol Unduh tampil untuk
+           publik, bukan hanya terunggah. */
+        let infoCek = null;
+        for (let percobaan = 1; percobaan <= 2 && !infoCek; percobaan++) {
+          const cek = pengumumanTampil(await fetchList(col, "", "", "", 500, true))
+            .find(r => r.id === (saved.id || idSiap));
+          const hasil = cek ? parseInfoTerbaru(cek) : null;
+          if (hasil && hasil.berkas && hasil.berkas.url === berkas.url) infoCek = hasil;
+          else if (percobaan < 2) await new Promise(r => setTimeout(r, 2000));
+        }
+        if (!infoCek)
           throw new Error("Berkas sudah terarsip di Drive, tetapi tautannya belum tercatat. Tekan Simpan Informasi lagi.");
       }
       state.editId[col] = ""; toast("Informasi terbaru tersimpan" + (berkas ? " dan berkasnya terarsip di Drive." : "."));
