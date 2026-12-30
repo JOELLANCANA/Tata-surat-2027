@@ -796,6 +796,15 @@ function demoApi(action, payload) {
       sinkronisasi: { surat: null, distribusi: null, sk: null }
     };
   }
+  if (action === "adminData") {
+    const th = payload.tahun || tahunBerjalan();
+    const perTahun = ["surat_masuk", "distribusi", "surat_distribusi", "arsip_sk"];
+    const collections = {};
+    perTahun.forEach(c => collections[c] = filterRows(db[c] || [], c, "", "", th));
+    ["surat_keluar", "pengumuman", "penerima", "pengaturan"].forEach(c =>
+      collections[c] = filterRows(db[c] || [], c, "", "", ""));
+    return { tahun: th, collections: collections };
+  }
   if (action === "list") {
     const rows = filterRows(db[payload.collection] || [], payload.collection, payload.cari || "", payload.bulan || "", payload.tahun || "");
     return { rows: payload.limit ? rows.slice(0, payload.limit) : rows, total: rows.length };
@@ -837,7 +846,7 @@ const salinJson = v => v == null ? v : JSON.parse(JSON.stringify(v));
    upload punya retry-nya sendiri. Panggilan latar berkala
    (polling/pelengkapan bulan) memakai opsi.percobaan=1 karena
    siklus berikutnya sudah menjadi percobaan ulangnya. */
-const AKSI_BACA_ULANG = { publicData: 3, rekapTahun: 3, list: 2 };
+const AKSI_BACA_ULANG = { publicData: 3, rekapTahun: 3, list: 2, adminData: 2 };
 async function apiBacaUlang(action, payload, opsi) {
   const maks = (opsi && opsi.percobaan) || AKSI_BACA_ULANG[action] || 1;
   let terakhir = null;
@@ -877,7 +886,7 @@ async function apiMentah(action, payload, opsi) {
   /* Batas waktu per jenis: baca besar (publicData/list admin) 60 detik,
      rekap kecil 45 detik, tulis 45 detik, upload 120 detik. */
   const batasMs = (opsi && opsi.batasMs) || (action === "uploadFile" ? 120000
-    : (action === "publicData" || action === "list") ? 60000
+    : (action === "publicData" || action === "list" || action === "adminData") ? 60000
     : action === "ping" ? 20000 : 45000);
   const pengendali = window.AbortController ? new AbortController() : null;
   const timerBatas = pengendali ? setTimeout(() => pengendali.abort(), batasMs) : null;
@@ -2954,56 +2963,117 @@ function labeliTabelDashboard(root) {
    berisi data admin), dikosongkan setiap simpan/hapus/upload, dan
    permintaan yang sama tidak diduplikasi selagi berjalan. */
 const cacheListAdmin = new Map(); // kunci -> {rows, waktu, janji}
-const CACHE_LIST_TTL_MS = 45000;
+const CACHE_LIST_TTL_MS = 5 * 60 * 1000;
+const COLLECTION_TAHUN = ["surat_masuk", "surat_keluar", "distribusi", "surat_distribusi", "arsip_sk"];
+function kunciList(collection, cari, bulan, tahun) {
+  return [collection, cari || "", bulan || "", tahun || ""].join("|");
+}
+function simpanCacheList(collection, cari, bulan, tahun, rows) {
+  cacheListAdmin.set(kunciList(collection, cari, bulan, tahun),
+    { rows: rows, waktu: Date.now(), janji: null });
+  state.cache[collection] = rows;
+}
+/* Satu panggilan adminData mengisi cache SEMUA menu admin sekaligus
+   (dulu: 8 panggilan list berurutan saat senggang, tiap menu pertama
+   menunggu gilirannya membaca sheet ribuan baris). Menu yang dibuka
+   selagi panggilan ini berjalan ikut menunggu janji yang sama, bukan
+   membuat panggilan list sendiri yang berebut backend. Backend lama
+   tanpa adminData: jatuh ke prefetch list sejajar terbatas. */
+let janjiAdminData = null, adminDataTahun = null, adminDataTidakAda = false;
+function muatAdminSekaligus(tahun) {
+  if (janjiAdminData && adminDataTahun === tahun) return janjiAdminData;
+  adminDataTahun = tahun;
+  janjiAdminData = api("adminData", { tahun: tahun }).then(data => {
+    const cols = (data && data.collections) || {};
+    COLLECTION_TAHUN.forEach(col => {
+      if (!Array.isArray(cols[col])) return;
+      if (col === "surat_keluar") {
+        simpanCacheList(col, "", "", "", cols[col]);
+        simpanCacheList(col, "", "", tahun,
+          cols[col].filter(r => tahunBaris(r, col) === String(tahun)));
+      } else simpanCacheList(col, "", "", tahun, cols[col]);
+    });
+    ["pengumuman", "penerima", "pengaturan"].forEach(col => {
+      if (Array.isArray(cols[col])) simpanCacheList(col, "", "", "", cols[col]);
+    });
+    return cols;
+  }).catch(e => {
+    if (/tidak dikenal/i.test(String(e && e.message || ""))) adminDataTidakAda = true;
+    throw e;
+  }).finally(() => { janjiAdminData = null; });
+  return janjiAdminData;
+}
 function fetchList(collection, cari, bulan, tahun, limit, segar) {
-  const kunci = [collection, cari || "", bulan || "", tahun || "", limit || 500].join("|");
+  const kunci = kunciList(collection, cari, bulan, tahun);
   if (segar) cacheListAdmin.delete(kunci);
   const entri = cacheListAdmin.get(kunci);
   const ambil = () => {
-    if (entri && entri.janji) return entri.janji;
+    const kini = cacheListAdmin.get(kunci);
+    if (kini && kini.janji) return kini.janji;
     const janji = api("list", { collection: collection, cari: cari || "", bulan: bulan || "",
-      tahun: tahun ? Number(tahun) : "", limit: limit || 500 })
+      tahun: tahun ? Number(tahun) : "", limit: limit || 5000 })
       .then(data => {
         const rows = Array.isArray(data) ? data : (data.rows || []);
-        cacheListAdmin.set(kunci, { rows: rows, waktu: Date.now(), janji: null });
-        state.cache[collection] = rows;
+        simpanCacheList(collection, cari, bulan, tahun, rows);
         return rows;
       })
       .catch(e => {
-        const kini = cacheListAdmin.get(kunci);
-        if (kini && kini.janji === janji) cacheListAdmin.set(kunci, { rows: kini.rows, waktu: kini.waktu, janji: null });
+        const e2 = cacheListAdmin.get(kunci);
+        if (e2 && e2.janji === janji)
+          cacheListAdmin.set(kunci, { rows: e2.rows, waktu: e2.waktu, janji: null });
         throw e;
       });
-    cacheListAdmin.set(kunci, { rows: entri ? entri.rows : null, waktu: entri ? entri.waktu : 0, janji: janji });
+    cacheListAdmin.set(kunci,
+      { rows: kini ? kini.rows : null, waktu: kini ? kini.waktu : 0, janji: janji });
     return janji;
   };
   if (entri && entri.rows) {
     state.cache[collection] = entri.rows;
-    if (Date.now() - entri.waktu >= CACHE_LIST_TTL_MS && !entri.janji) ambil().catch(() => {});
+    if (Date.now() - entri.waktu >= CACHE_LIST_TTL_MS && !entri.janji)
+      ambil().catch(() => {});
     return Promise.resolve(entri.rows);
+  }
+  /* Belum ada cache: bila muatan gabungan sedang berjalan (atau menu
+     ini termasuk yang diisinya), tunggu itu dulu — satu panggilan
+     untuk semua menu lebih cepat daripada list sendiri-sendiri yang
+     berebut backend Apps Script yang sama. */
+  const ikutGabungan = !segar && !cari && !bulan && state.token && !adminDataTidakAda &&
+    ((COLLECTION_TAHUN.includes(collection) && String(tahun || "") === String(state.tahunTerpilih)) ||
+     (collection === "surat_keluar" && !tahun) ||
+     ["pengumuman", "penerima", "pengaturan"].includes(collection));
+  if (ikutGabungan) {
+    return muatAdminSekaligus(state.tahunTerpilih).then(() => {
+      const sesudah = cacheListAdmin.get(kunci);
+      return sesudah && sesudah.rows ? sesudah.rows : ambil();
+    }).catch(() => ambil());
   }
   return ambil();
 }
-/* Prefetch latar daftar admin setelah dashboard tampil, berurutan saat
-   peramban senggang, agar menu berikutnya terbuka seketika. Berhenti
-   bila logout; kegagalan diabaikan (menu tetap memuat seperti biasa). */
+/* Prefetch sesudah dashboard tampil: satu panggilan gabungan segera
+   (bukan antrean senggang 8 list), agar menu pertama yang diklik
+   hampir selalu sudah terisi cache. Berhenti bermakna bila logout
+   (cache dikosongkan logout); kegagalan diabaikan. */
 function prefetchAdminDiLatar() {
-  if (DEMO || state.prefetchAdminJalan || !state.token) return;
+  if (state.prefetchAdminJalan || !state.token) return;
   state.prefetchAdminJalan = true;
+  const selesai = () => { state.prefetchAdminJalan = false; };
+  if (adminDataTidakAda) { prefetchListLama(); selesai(); return; }
+  muatAdminSekaligus(state.tahunTerpilih)
+    .catch(() => { if (adminDataTidakAda) prefetchListLama(); })
+    .then(selesai, selesai);
+}
+function prefetchListLama() {
   const tahun = state.tahunTerpilih;
-  const antrean = [["surat_masuk", 5000], ["surat_keluar", 5000], ["distribusi", 5000],
-    ["surat_distribusi", 5000], ["arsip_sk", 5000], ["pengumuman", 500], ["penerima", 500], ["pengaturan", 500]];
-  const jalanBerikut = () => {
-    if (!state.token || !antrean.length) { state.prefetchAdminJalan = false; return; }
-    const [col, limit] = antrean.shift();
-    const pakaiTahun = ["surat_masuk", "surat_keluar", "distribusi", "surat_distribusi", "arsip_sk"].includes(col);
-    fetchList(col, "", "", pakaiTahun ? tahun : "", limit).catch(() => {}).then(() => {
-      if (window.requestIdleCallback) requestIdleCallback(jalanBerikut, { timeout: 2000 });
-      else setTimeout(jalanBerikut, 300);
-    });
+  const antrean = [["surat_masuk", tahun], ["surat_keluar", ""], ["distribusi", tahun],
+    ["surat_distribusi", tahun], ["arsip_sk", tahun], ["pengumuman", ""],
+    ["penerima", ""], ["pengaturan", ""]];
+  let i = 0;
+  const pekerja = () => {
+    if (!state.token || i >= antrean.length) return Promise.resolve();
+    const [col, th] = antrean[i++];
+    return fetchList(col, "", "", th, 5000).catch(() => {}).then(pekerja);
   };
-  if (window.requestIdleCallback) requestIdleCallback(jalanBerikut, { timeout: 2000 });
-  else setTimeout(jalanBerikut, 600);
+  pekerja(); pekerja(); pekerja();
 }
 function tahunBaris(r, col) {
   const df = DATE_FIELD[col];
@@ -3370,6 +3440,61 @@ function masterDistribusiUntukSurat(r, masters) {
     (nomor && nomor !== "-" && normKunciSurat(m.nomorSurat) === nomor &&
       (!perihal || !normKunciSurat(m.perihal) || normKunciSurat(m.perihal) === perihal)));
 }
+/* Indeks distribusi sekali bangun per render: tanpa ini tiap baris
+   arsip (3.000+ surat) memindai seluruh distribusi (2.500+) dan
+   master, sehingga menu Masuk/Keluar/Buat Distribusi membeku di HP. */
+function buatIndeksDistribusi(rows, masters) {
+  const perMaster = new Map(), perNomor = new Map(), masterPerKunci = new Map();
+  const tambah = (map, kunci, v) => {
+    if (!kunci) return;
+    if (!map.has(kunci)) map.set(kunci, []);
+    map.get(kunci).push(v);
+  };
+  (masters || []).forEach(m => {
+    tambah(masterPerKunci, "id:" + (m.suratKeluarId || ""), m);
+    tambah(masterPerKunci, "id:" + (m.suratMasukId || ""), m);
+    const nomor = normKunciSurat(m.nomorSurat);
+    if (nomor && nomor !== "-") tambah(masterPerKunci, "nomor:" + nomor, m);
+  });
+  (rows || []).forEach(d => {
+    tambah(perMaster, d.suratDistribusiId, d);
+    const nomor = normKunciSurat(d.nomorSurat);
+    if (nomor && nomor !== "-") tambah(perNomor, nomor, d);
+  });
+  const masterUntuk = r => {
+    const nomor = normKunciSurat(r.nomorSurat), perihal = normKunciSurat(r.perihal);
+    const calon = [].concat(
+      r.id ? (masterPerKunci.get("id:" + r.id) || []) : [],
+      nomor && nomor !== "-" ? (masterPerKunci.get("nomor:" + nomor) || []) : []);
+    return [...new Set(calon)].filter(m =>
+      (r.id && (m.suratKeluarId === r.id || m.suratMasukId === r.id)) ||
+      (nomor && nomor !== "-" && normKunciSurat(m.nomorSurat) === nomor &&
+        (!perihal || !normKunciSurat(m.perihal) || normKunciSurat(m.perihal) === perihal)));
+  };
+  const untukSurat = r => {
+    const nomor = normKunciSurat(r.nomorSurat), perihal = normKunciSurat(r.perihal);
+    const hasil = new Set();
+    masterUntuk(r).forEach(m => (perMaster.get(m.id) || []).forEach(d => hasil.add(d)));
+    if (nomor && nomor !== "-")
+      (perNomor.get(nomor) || []).forEach(d => {
+        if (!perihal || !normKunciSurat(d.judulSurat) ||
+            normKunciSurat(d.judulSurat) === perihal) hasil.add(d);
+      });
+    return [...hasil].sort((a, b) =>
+      String(b.tanggal || "").localeCompare(String(a.tanggal || "")));
+  };
+  const untukMaster = m => {
+    const nomor = normKunciSurat(m.nomorSurat), perihal = normKunciSurat(m.perihal);
+    const hasil = new Set(perMaster.get(m.id) || []);
+    if (nomor && nomor !== "-")
+      (perNomor.get(nomor) || []).forEach(d => {
+        if (!perihal || !normKunciSurat(d.judulSurat) ||
+            normKunciSurat(d.judulSurat) === perihal) hasil.add(d);
+      });
+    return [...hasil];
+  };
+  return { masterUntuk: masterUntuk, untukSurat: untukSurat, untukMaster: untukMaster };
+}
 function distribusiUntukSurat(r, rows, masters) {
   const masterIds = new Set(masterDistribusiUntukSurat(r, masters).map(m => m.id));
   const nomor = normKunciSurat(r.nomorSurat), perihal = normKunciSurat(r.perihal);
@@ -3605,6 +3730,7 @@ async function viewSurat(main, col) {
     } catch (e) { toast(e.message, true); }
     renderChipBulan(); renderList();
   };
+  let batasTampilArsip = 100;
   const renderList = () => {
     const tahun = $("#arsipTahun").value || String(state.tahunTerpilih);
     const bulan = $("#arsipBulan").value, cari = ($("#arsipCari").value || "").toLowerCase();
@@ -3618,24 +3744,35 @@ async function viewSurat(main, col) {
       .slice().sort((a, b) => String((masuk ? b.tanggalTerima : b.tanggalSurat) || "")
         .localeCompare(String((masuk ? a.tanggalTerima : a.tanggalSurat) || "")));
     const info = $("#arsipInfo");
-    const sudahDist = list.filter(r => distribusiUntukSurat(r, state.cache.distribusi || [], state.cache.surat_distribusi || []).length).length;
+    const indeksDist = buatIndeksDistribusi(state.cache.distribusi || [], state.cache.surat_distribusi || []);
+    const distPerSurat = new Map(list.map(r => [r.id, indeksDist.untukSurat(r)]));
+    const sudahDist = list.filter(r => (distPerSurat.get(r.id) || []).length).length;
     if (info) info.textContent = "Menampilkan " + list.length.toLocaleString("id-ID") + " " + judul.toLowerCase() +
       (kategori ? " kategori " + LABEL_KATEGORI[kategori] : "") +
       (bulan ? " · " + namaBulanYm(bulan) : " tahun " + tahun + " (semua bulan)") +
       " · sudah terdistribusi " + sudahDist.toLocaleString("id-ID") +
       " · belum " + (list.length - sudahDist).toLocaleString("id-ID") + " · terbaru lebih dulu.";
     if (!list.length) { $("#arsipList").innerHTML = '<div class="empty">Tidak ada data tahun ' + esc(tahun) + '.</div>'; $("#btnLaporan").onclick = null; return; }
+    /* Render bertahap 100 baris: ribuan baris tabel sekaligus membuat
+       HP membeku; pencarian/filter/cetak tetap atas seluruh data. */
+    const tampilList = list.slice(0, batasTampilArsip);
     $("#arsipList").innerHTML = "<table><thead><tr><th>Tanggal</th><th>Nomor</th><th>" + (masuk ? "Pengirim" : "Tujuan") + "</th><th>Perihal</th><th>Sifat</th><th>Status</th><th>Distribusi</th><th>Aksi</th></tr></thead><tbody>" +
-      list.map(r => "<tr><td>" + tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(masuk ? r.pengirim : r.tujuan) + "</td><td>" + esc(r.perihal) +
+      tampilList.map(r => "<tr><td>" + tglSingkat(masuk ? r.tanggalTerima : r.tanggalSurat) + "</td><td>" + esc(r.nomorSurat) + "</td><td>" + esc(masuk ? r.pengirim : r.tujuan) + "</td><td>" + esc(r.perihal) +
         (r.lampiranUrl ? ' <a href="' + esc(r.lampiranUrl) + '" target="_blank" rel="noopener">Lampiran</a>' : "") + "</td><td>" +
         (isRahasia(r) ? '<span class="badge red">Rahasia</span>' : esc(r.sifat || "Biasa")) + "</td><td>" + badgeStatus(r.status) + "</td><td>" +
-        badgeDistribusiSurat(distribusiUntukSurat(r, state.cache.distribusi || [], state.cache.surat_distribusi || [])) +
+        badgeDistribusiSurat(distPerSurat.get(r.id) || []) +
         '</td><td><div class="row-actions">' +
         '<button class="btn btn-outline btn-sm" data-lihat="' + esc(r.id) + '">Lihat</button>' +
         '<button class="btn btn-outline btn-sm" data-bukti="' + esc(r.id) + '">Bukti</button>' +
         (bolehUpdateDistribusi ? '<button class="btn btn-green btn-sm" data-distribusi="' + esc(r.id) + '">Update Distribusi</button>' : "") +
         (editable ? '<button class="btn btn-outline btn-sm" data-edit="' + esc(r.id) + '">Edit</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button>' : "") +
-        "</div></td></tr>").join("") + "</tbody></table>";
+        "</div></td></tr>").join("") + "</tbody></table>" +
+      (list.length > tampilList.length
+        ? '<div class="form-actions"><button class="btn btn-outline btn-sm" type="button" id="arsipLainnya">Tampilkan lebih banyak (' +
+          tampilList.length.toLocaleString("id-ID") + " dari " + list.length.toLocaleString("id-ID") + ")</button></div>"
+        : "");
+    const btnLainnya = $("#arsipLainnya");
+    if (btnLainnya) btnLainnya.addEventListener("click", () => { batasTampilArsip += 200; renderList(); });
     labeliTabelDashboard($("#arsipList"));
     $$("#arsipList [data-bukti]").forEach(b => b.addEventListener("click", () => showBukti(col, list.find(r => r.id === b.dataset.bukti))));
     $$("#arsipList [data-lihat]").forEach(b => b.addEventListener("click", () => lihatSurat(col, list.find(r => r.id === b.dataset.lihat))));
@@ -3665,7 +3802,12 @@ async function viewSurat(main, col) {
     renderChipBulan(); renderList();
   });
   $("#arsipBulan").addEventListener("change", e => pilihBulanArsip(e.target.value));
-  $("#arsipCari").addEventListener("input", renderList);
+  let timerCariArsip = null;
+  $("#arsipCari").addEventListener("input", () => {
+    batasTampilArsip = 100;
+    clearTimeout(timerCariArsip);
+    timerCariArsip = setTimeout(renderList, 180);
+  });
   const selArsipKategori = $("#arsipKategori");
   if (selArsipKategori) selArsipKategori.addEventListener("change", renderList);
   renderChipBulan(); renderList();
@@ -3801,16 +3943,12 @@ async function viewDistribusi(main) {
   /* Surat Siap Didistribusikan: gabungan master surat_distribusi
      tercatat + surat keluar terbaru yang belum tercatat, tanpa dobel.
      Jumlah penerima dari catatan distribusi tahun terpilih. */
-  const hitungPenerimaMaster = m => (distribusiRows || []).filter(d =>
-    (d.suratDistribusiId && d.suratDistribusiId === m.id) ||
-    (normKunciSurat(m.nomorSurat) && normKunciSurat(m.nomorSurat) !== "-" &&
-     normKunciSurat(d.nomorSurat) === normKunciSurat(m.nomorSurat) &&
-     (!normKunciSurat(m.perihal) || !normKunciSurat(d.judulSurat) ||
-      normKunciSurat(d.judulSurat) === normKunciSurat(m.perihal)))).length;
+  const indeksDist = buatIndeksDistribusi(distribusiRows || [], masters || []);
+  const hitungPenerimaMaster = m => indeksDist.untukMaster(m).length;
   const daftarSiap = [];
   const masterTerpakai = new Set();
   keluarUrut.forEach(r => {
-    const m = masterDistribusiUntukSurat(r, masters || [])[0];
+    const m = indeksDist.masterUntuk(r)[0];
     if (m) {
       if (masterTerpakai.has(m.id)) return;
       masterTerpakai.add(m.id);
@@ -3822,7 +3960,7 @@ async function viewDistribusi(main) {
       daftarSiap.push({ jenis: "keluar", master: null, keluar: r,
         nomorSurat: r.nomorSurat || "-", perihal: r.perihal || "-",
         tanggalSurat: r.tanggalSurat || "",
-        jumlahPenerima: distribusiUntukSurat(r, distribusiRows || [], masters || []).length });
+        jumlahPenerima: indeksDist.untukSurat(r).length });
     }
   });
   (masters || []).forEach(m => {
@@ -4081,6 +4219,7 @@ async function viewArsipDistribusi(main) {
       (!cari || Object.values(r).join(" ").toLowerCase().includes(cari)));
     return { tahun: tahun, rows: rows, grup: kelompokkanDistribusi(rows, state.cache.surat_distribusi || []) };
   };
+  let batasGrupAd = 30;
   const render = () => {
     const bulan = $("#adBulan").value, cari = ($("#adCari").value || "").toLowerCase();
     const hasil = ambilGrup(bulan, cari);
@@ -4088,8 +4227,9 @@ async function viewArsipDistribusi(main) {
     if (info) info.textContent = "Menampilkan " + hasil.grup.length.toLocaleString("id-ID") + " surat · " +
       hasil.rows.length.toLocaleString("id-ID") + " penerima/distribusi tahun " + hasil.tahun +
       (bulan ? " · " + namaBulanYm(bulan) : " (seluruh tahun)") + " · surat terbaru lebih dulu.";
+    const grupTampil = hasil.grup.slice(0, batasGrupAd);
     $("#adList").innerHTML = hasil.grup.length
-      ? hasil.grup.map((g, gi) =>
+      ? grupTampil.map((g, gi) =>
           '<article class="grup-arsip-distribusi"><div class="section-head"><div>' +
           "<h3>" + esc(g.perihal) + "</h3>" +
           '<p class="muted small">' + esc(g.nomorSurat) +
@@ -4109,8 +4249,14 @@ async function viewArsipDistribusi(main) {
             (editable ? '<td><div class="row-actions"><button class="btn btn-outline btn-sm" data-ttd="' + esc(r.id) + '">' +
               (r.tandaTanganUrl ? "Ganti Tanda Tangan" : "Tanda Tangan") +
               '</button><button class="btn btn-danger btn-sm" data-del="' + esc(r.id) + '">Hapus</button></div></td>' : "") +
-            "</tr>").join("") + "</tbody></table></div></article>").join("")
+            "</tr>").join("") + "</tbody></table></div></article>").join("") +
+        (hasil.grup.length > grupTampil.length
+          ? '<div class="form-actions"><button class="btn btn-outline btn-sm" type="button" id="adLainnya">Tampilkan lebih banyak (' +
+            grupTampil.length.toLocaleString("id-ID") + " dari " + hasil.grup.length.toLocaleString("id-ID") + " surat)</button></div>"
+          : "")
       : '<div class="empty">Tidak ada data distribusi tahun ' + esc(hasil.tahun) + (bulan ? " pada " + esc(namaBulanYm(bulan)) : "") + '.</div>';
+    const btnAdLainnya = $("#adLainnya");
+    if (btnAdLainnya) btnAdLainnya.addEventListener("click", () => { batasGrupAd += 60; render(); });
     labeliTabelDashboard($("#adList"));
     $$("#adList [data-cetak-surat]").forEach(b => b.addEventListener("click", () =>
       cetakDistribusiPerSurat(hasil.grup[Number(b.dataset.cetakSurat)])));
@@ -4152,8 +4298,13 @@ async function viewArsipDistribusi(main) {
     } catch (err) { toast(err.message, true); }
     render();
   });
-  $("#adBulan").addEventListener("change", render);
-  $("#adCari").addEventListener("input", render);
+  $("#adBulan").addEventListener("change", () => { batasGrupAd = 30; render(); });
+  let timerCariAd = null;
+  $("#adCari").addEventListener("input", () => {
+    batasGrupAd = 30;
+    clearTimeout(timerCariAd);
+    timerCariAd = setTimeout(render, 180);
+  });
   const baru = $("#adBaru"); if (baru) baru.addEventListener("click", () => renderDashView("distribusi"));
   render();
 }
@@ -4243,7 +4394,10 @@ async function viewSk(main) {
 
 /* Agenda & Kendaraan (kontrol admin, baca dari sumber Agenda) */
 async function viewAgendaKendaraan(main) {
-  await loadAgenda(true);
+  /* Tampil seketika dari data agenda terakhir; penyegaran berjalan di
+     latar (dulu menu ini menunggu fetch agenda setiap dibuka). */
+  if (state.agenda) loadAgenda(true);
+  else await loadAgenda(true);
   const hari = hariIni();
   const namaAset = (x, keys) => { for (const k of keys) if (x && x[k]) return String(x[k]); return ""; };
   main.innerHTML =

@@ -209,6 +209,8 @@ function doPost(e) {
         return jsonOutput_({ ok: true, data: login_(payload) });
       case 'list':
         return jsonOutput_({ ok: true, data: list_(token, payload) });
+      case 'adminData':
+        return jsonOutput_({ ok: true, data: adminData_(token, payload) });
       case 'save':
         return jsonOutput_({ ok: true, data: save_(token, payload) });
       case 'delete':
@@ -230,7 +232,7 @@ function jsonOutput_(obj) {
 }
 
 function pingData_() {
-  return { nama: 'TataSurat API', waktu: new Date().toISOString() };
+  return { nama: 'TataSurat API', waktu: new Date().toISOString(), fitur: ['adminData', 'cacheCollection'] };
 }
 
 /* ======================================================================
@@ -318,13 +320,57 @@ function sheetHeaders_(sheet) {
     .map(function (h) { return String(h || '').trim(); });
 }
 
-/** Baca satu collection menjadi array objek (hanya field skema). */
+/** Baca satu collection menjadi array objek (hanya field skema).
+ * Hasil di-cache di CacheService (dipecah <80 KB per entri, TTL 300
+ * detik) dengan versi per collection: save/delete/sinkronisasi hanya
+ * menaikkan versi collection yang berubah, jadi daftar admin dan
+ * publicData tidak membaca ulang seluruh sheet (ribuan baris) pada
+ * setiap panggilan. Edit langsung di spreadsheet tampil paling lambat
+ * setelah TTL habis. */
+function collectionCacheVersion_(name) {
+  try { return CacheService.getScriptCache().get('colVer_' + name) || '0'; }
+  catch (e) { return '0'; }
+}
+function invalidateCollectionCache_(name) {
+  try {
+    CacheService.getScriptCache().put('colVer_' + name, String(Date.now()), 21600);
+  } catch (e) {}
+}
 function readCollection_(name) {
   var def = COLLECTIONS[name];
   if (!def) throw new Error('Collection tidak dikenal: ' + name);
+  var cache = null;
+  try { cache = CacheService.getScriptCache(); } catch (e) {}
+  var kunci = 'col_' + name + '_' + collectionCacheVersion_(name);
+  if (cache) {
+    try {
+      var meta = cache.get(kunci + '_meta');
+      if (meta) {
+        var n = parseInt(meta, 10), bagian = [];
+        for (var i = 0; i < n; i++) {
+          var potong = cache.get(kunci + '_' + i);
+          if (potong === null) { bagian = null; break; }
+          bagian.push(potong);
+        }
+        if (bagian) return JSON.parse(bagian.join(''));
+      }
+    } catch (e) { /* cache gagal: lanjut baca sheet */ }
+  }
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(def.sheet) || ensureSheet_(ss, def.sheet, def.fields);
-  return readSheetAsObjects_(sheet, def.fields);
+  var rows = readSheetAsObjects_(sheet, def.fields);
+  if (cache) {
+    try {
+      var teks = JSON.stringify(rows), ukuran = 80000;
+      var jumlah = Math.max(1, Math.ceil(teks.length / ukuran)), peta = {};
+      for (var j = 0; j < jumlah; j++) {
+        peta[kunci + '_' + j] = teks.substring(j * ukuran, (j + 1) * ukuran);
+      }
+      peta[kunci + '_meta'] = String(jumlah);
+      cache.putAll(peta, 300);
+    } catch (e) { /* abaikan: data tetap dikembalikan */ }
+  }
+  return rows;
 }
 
 function readSheetAsObjects_(sheet, fields) {
@@ -596,23 +642,50 @@ function validCollection_(payload) {
  * Catatan: arsip_sk TIDAK didedupe di sini agar admin melihat baris
  * apa adanya di spreadsheet.
  */
+function saringCollection_(collection, rows, tahun, bulan) {
+  if (!tahun && !bulan) return rows;
+  if (collection === 'penerima' || collection === 'pengaturan') return rows;
+  return rows.filter(function (r) {
+    var ym = monthOf_(tanggalAcuan_(collection, r));
+    if (!ym) return false;
+    if (bulan) return ym === bulan;
+    return parseInt(ym.substring(0, 4), 10) === tahun;
+  });
+}
 function list_(token, payload) {
   requireAuth_(token);
   var collection = validCollection_(payload);
   var rows = readCollection_(collection);
   var tahun = parseTahun_(payload.tahun);
   var bulan = parseBulanParam_(payload.bulan, tahun);
-  if (!tahun && !bulan) return { rows: rows, total: rows.length };
-  if (collection === 'penerima' || collection === 'pengaturan') {
-    return { rows: rows, total: rows.length };
-  }
-  var hasil = rows.filter(function (r) {
-    var ym = monthOf_(tanggalAcuan_(collection, r));
-    if (!ym) return false;
-    if (bulan) return ym === bulan;
-    return parseInt(ym.substring(0, 4), 10) === tahun;
-  });
+  var hasil = saringCollection_(collection, rows, tahun, bulan);
   return { rows: hasil, total: hasil.length };
+}
+
+/**
+ * adminData: SATU panggilan untuk semua menu admin (pengganti 8
+ * panggilan list berurutan saat prefetch). Butuh token; semua peran
+ * login boleh membaca semua collection sama seperti list, hak tulis
+ * tetap ditegakkan save/delete. payload {tahun}: surat masuk,
+ * distribusi, surat distribusi, dan SK disaring tahun itu; surat
+ * keluar dikirim utuh (kecil, dipakai daftar Surat Siap lintas tahun);
+ * pengumuman, penerima, pengaturan utuh.
+ */
+function adminData_(token, payload) {
+  requireAuth_(token);
+  payload = payload || {};
+  var tahun = parseTahun_(payload.tahun) ||
+    parseInt(bulanBerjalan_().substring(0, 4), 10);
+  var perTahun = ['surat_masuk', 'distribusi', 'surat_distribusi', 'arsip_sk'];
+  var utuh = ['surat_keluar', 'pengumuman', 'penerima', 'pengaturan'];
+  var collections = {};
+  perTahun.forEach(function (name) {
+    collections[name] = saringCollection_(name, readCollection_(name), tahun, '');
+  });
+  utuh.forEach(function (name) {
+    collections[name] = readCollection_(name);
+  });
+  return { tahun: tahun, collections: collections };
 }
 
 /**
@@ -699,6 +772,7 @@ function save_(token, payload) {
       if (def.fields.indexOf('updatedAt') !== -1) record.updatedAt = now;
       sheet.appendRow(recordToRow_(headers, def.fields, record, null));
     }
+    invalidateCollectionCache_(collection);
     invalidatePublicCache_();
     return record;
   } finally {
@@ -735,6 +809,7 @@ function delete_(token, payload) {
           throw new Error('Foto landing page hanya dapat diubah oleh Super Admin.');
         }
         sheet.deleteRow(r + 1);
+        invalidateCollectionCache_(collection);
         invalidatePublicCache_();
         return { deleted: true, id: id, collection: collection };
       }
@@ -1298,6 +1373,13 @@ function readSinkronisasi_() {
 
 /** Catat status sinkronisasi terakhir untuk satu kunci (surat/distribusi/sk). */
 function catatSinkron(kunci, keterangan) {
+  var petaCollection = {
+    surat: ['surat_masuk', 'surat_keluar'],
+    distribusi: ['distribusi', 'surat_distribusi'],
+    sk: ['arsip_sk']
+  };
+  (petaCollection[kunci] || []).forEach(invalidateCollectionCache_);
+  invalidatePublicCache_();
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(SINKRON_SHEET) ||
     ensureSheet_(ss, SINKRON_SHEET, SINKRON_FIELDS);
@@ -1765,7 +1847,7 @@ function bersihkanDuplikatSk_() {
   // Hapus dari bawah agar nomor baris lain tidak bergeser.
   barisHapus.sort(function (a, b) { return b - a; });
   barisHapus.forEach(function (rowNumber) { sheet.deleteRow(rowNumber); });
-  if (barisHapus.length > 0) invalidatePublicCache_();
+  if (barisHapus.length > 0) { invalidateCollectionCache_('arsip_sk'); invalidatePublicCache_(); }
   return { sebelum: total, sesudah: total - barisHapus.length, dihapus: barisHapus.length };
 }
 
