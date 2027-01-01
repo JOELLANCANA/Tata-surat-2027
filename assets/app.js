@@ -230,7 +230,9 @@ function opsiKategoriHtml(terpilih) {
     '<option value="' + k[0] + '"' + (k[0] === terpilih ? " selected" : "") + ">" +
     esc(k[1]) + "</option>").join("");
 }
-const CACHE_PUBLIK_KEY = "tatasurat_publik_v3";
+const CACHE_PUBLIK_KEY = "tatasurat_publik_v4";
+const CACHE_PUBLIK_LAMA_KEY = "tatasurat_publik_v3";
+const CACHE_SNAPSHOT_KEY = "tatasurat_snapshot_publik_v1";
 
 /* ---------- Util ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -924,7 +926,7 @@ async function apiMentah(action, payload, opsi) {
     cacheListAdmin.clear();
     /* Input dashboard langsung tertulis ke Spreadsheet/Drive oleh backend;
        segarkan data publik di latar agar landing ikut terbaru <1 menit. */
-    try { localStorage.removeItem(CACHE_PUBLIK_KEY); } catch (e) {}
+    try { localStorage.removeItem(CACHE_PUBLIK_KEY); localStorage.removeItem(CACHE_SNAPSHOT_KEY); } catch (e) {}
     state.publikSig = "";
     setTimeout(() => { if (!$("#landing").hidden) loadPublik({ senyap: true }); }, 300);
   }
@@ -1415,7 +1417,8 @@ function renderStatistikKategori() {
     });
   };
   if (!baris.length) {
-    if (lengkapAwal) {
+    const totalTahunKat = hitungRekapTahun(th).total;
+    if (lengkapAwal || (totalTahunKat.masuk === 0 && totalTahunKat.keluar === 0)) {
       /* Tahun kosong yang sudah tuntas dimuat bukan lagi "sedang dimuat". */
       if (ringkasan) ringkasan.textContent =
         "Tidak ada surat terkategori pada tahun " + th + ".";
@@ -1870,8 +1873,9 @@ function serapDataTahun(data) {
   if (data.statistikTotal) state.statistikTotal = data.statistikTotal;
   const thData = tahunDariNilai(data.tahun);
   if (thData) catatTahunTersedia(thData);
-  const rekapList = Array.isArray(data.rekapTahunan) ? data.rekapTahunan
-    : data.rekapTahunan ? [data.rekapTahunan] : [];
+  const rekapList = (Array.isArray(data.rekapTahunan) ? data.rekapTahunan
+    : data.rekapTahunan ? [data.rekapTahunan] : [])
+    .concat(Array.isArray(data.rekapSemuaTahun) ? data.rekapSemuaTahun : []);
   rekapList.forEach(rk => {
     if (!rk) return;
     const th = tahunDariNilai(rk.tahun) || thData;
@@ -2436,14 +2440,16 @@ function normalisasiAgenda(data) {
     kendaraan: Array.isArray(data.kendaraan) ? data.kendaraan : []
   };
 }
+function muatCacheAgenda() {
+  if (state.agenda) return;
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_AGENDA_KEY) || "null");
+    if (c && c.data) { state.agenda = c.data; state.agendaDiperbarui = c.waktu; }
+  } catch (e) { /* abaikan */ }
+}
 async function loadAgenda(paksa) {
   if (state.memuatAgenda) return;
-  if (!state.agenda) {
-    try {
-      const c = JSON.parse(localStorage.getItem(CACHE_AGENDA_KEY) || "null");
-      if (c && c.data) { state.agenda = c.data; state.agendaDiperbarui = c.waktu; renderAgendaSemua(); }
-    } catch (e) { /* abaikan */ }
-  }
+  muatCacheAgenda();
   if (!paksa && state.agendaDiperbarui && Date.now() - state.agendaDiperbarui < 5 * 60 * 1000) return;
   state.memuatAgenda = true;
   const upd = $("#agendaUpdated");
@@ -2581,16 +2587,79 @@ function renderAgendaSemua() {
 /* Cache data publik di peramban: tampil seketika dari cache terakhir,
    lalu perbarui diam-diam dari server (stale-while-revalidate).
    Cache dibedakan per tahun/bulan agar arsip tahun lalu tidak tertukar. */
-function bacaCachePublik(tahun, bulan, bulanDist) {
+/* Cache publik multi-slot per tahun/bulan (maks. 4 slot): pergantian
+   bulan/tahun tidak lagi membuang snapshot kunjungan sebelumnya,
+   sehingga pembukaan pertama di bulan/tahun baru tetap langsung
+   berisi data. Snapshot ringan terpisah menyimpan angka semua tahun
+   + Informasi Terbaru + Arsip SK untuk first paint. Hanya data
+   publik yang disimpan persisten di perangkat. */
+function bacaSlotCachePublik() {
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_PUBLIK_KEY) || "null");
-    return c && c.tahun === tahun && c.bulan === bulan && c.bulanDist === bulanDist ? c.data : null;
-  } catch (e) { return null; }
+    if (c && c.slot && typeof c.slot === "object") return c.slot;
+    const lama = JSON.parse(localStorage.getItem(CACHE_PUBLIK_LAMA_KEY) || "null");
+    if (lama && lama.data) {
+      const slot = {};
+      slot[lama.tahun + "|" + lama.bulan + "|" + lama.bulanDist] = lama;
+      return slot;
+    }
+  } catch (e) { /* abaikan */ }
+  return {};
+}
+function bacaCachePublik(tahun, bulan, bulanDist) {
+  const entri = bacaSlotCachePublik()[tahun + "|" + bulan + "|" + bulanDist];
+  return entri && entri.data ? entri.data : null;
 }
 function simpanCachePublik(tahun, bulan, bulanDist, data) {
-  const tulis = () => { try { localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ tahun: tahun, bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data })); } catch (e) { /* kuota penuh: abaikan */ } };
+  const tulis = () => {
+    try {
+      const slot = bacaSlotCachePublik();
+      slot[tahun + "|" + bulan + "|" + bulanDist] =
+        { tahun: tahun, bulan: bulan, bulanDist: bulanDist, waktu: Date.now(), data: data };
+      Object.keys(slot).sort((a, b) => (slot[b].waktu || 0) - (slot[a].waktu || 0))
+        .slice(4).forEach(k => delete slot[k]);
+      localStorage.setItem(CACHE_PUBLIK_KEY, JSON.stringify({ slot: slot }));
+    } catch (e) { /* kuota penuh: abaikan */ }
+    try {
+      localStorage.setItem(CACHE_SNAPSHOT_KEY, JSON.stringify({ waktu: Date.now(), data: {
+        tahun: data.tahun, daftarTahun: data.daftarTahun,
+        statistik: data.statistik, statistikTahun: data.statistikTahun,
+        statistikTotal: data.statistikTotal, statistikSemua: data.statistikSemua,
+        ringkasanBulan: data.ringkasanBulan, galeriBulan: data.galeriBulan,
+        rekapTahunan: data.rekapTahunan, rekapSemuaTahun: data.rekapSemuaTahun,
+        pengumuman: data.pengumuman, arsipSk: data.arsipSk,
+        pengaturan: data.pengaturan, sinkronisasi: data.sinkronisasi
+      } }));
+    } catch (e) { /* abaikan */ }
+  };
   if (window.requestIdleCallback) requestIdleCallback(tulis, { timeout: 3000 });
   else setTimeout(tulis, 800);
+}
+/* Terapkan snapshot publik terakhir SEBELUM render pertama: angka
+   semua tahun, Informasi Terbaru, dan Arsip SK langsung tampil,
+   lalu data segar menggantikannya di latar. Angka tahun berjalan
+   berasal dari snapshot tahun itu sendiri (rekapSemuaTahun), bukan
+   angka tahun lama yang disamarkan. */
+function terapkanSnapshotAwal() {
+  if (DEMO) return;
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_SNAPSHOT_KEY) || "null");
+    let data = c && c.data ? c.data : null;
+    if (!data) {
+      const slot = bacaSlotCachePublik();
+      const terbaru = Object.values(slot).sort((a, b) => (b.waktu || 0) - (a.waktu || 0))[0];
+      data = terbaru && terbaru.data ? terbaru.data : null;
+    }
+    if (!data) return;
+    serapDataTahun(data);
+    serapRingkasanBackend(data.ringkasanBulan);
+    serapRingkasanBackend(data.galeriBulan);
+    if (!state.publik) state.publik = {
+      pengumuman: data.pengumuman || [], arsipSk: data.arsipSk || [],
+      pengaturan: data.pengaturan || {}, sinkronisasi: data.sinkronisasi || {},
+      suratMasuk: [], suratKeluar: [], distribusi: []
+    };
+  } catch (e) { /* abaikan */ }
 }
 function skeletonPublik() {
   const skel = '<div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="muted small">Memuat data terbaru…</p>';
@@ -2679,14 +2748,15 @@ async function loadPublik(opsi) {
   if (!state.publik || state.publikBulan !== bulan) {
     const cache = bacaCachePublik(tahun, bulan, bulanDist);
     if (cache) terapkanPublik(cache, bulan, bulanDist, tahun);
-    else if (!senyap) skeletonPublik();
+    else if (!senyap && !state.publik) skeletonPublik();
   }
   /* Pelengkapan bulan lain TIDAK dimulai di sini: 3 panggilan berat
      paralel terbukti memperlambat data utama (terukur 17 dtk vs 11 dtk
      sendirian). Ia dimulai setelah data utama tampil, di akhir fungsi. */
-  /* Rekap kecil sejajar data utama: angka Galeri/Rekap tampil lebih
-     dulu, tanpa menunggu publicData besar selesai. */
-  muatRekapCepat(tahun);
+  /* publicData sudah memuat galeriBulan + rekap semua tahun, jadi
+     rekapTahun TIDAK diminta sejajar: dua panggilan ke backend yang
+     sama terbukti saling memperlambat (rekap dingin 13+ detik).
+     Rekap cepat hanya cadangan bila data utama gagal. */
   state.memuatPublik = true;
   const syncEl = $("#syncInfo"), syncAwal = syncEl.textContent;
   if (state.publik && !DEMO) syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "") + " · memperbarui…";
@@ -2723,6 +2793,7 @@ async function loadPublik(opsi) {
       syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, "");
     }
   } catch (e) {
+    muatRekapCepat(tahun, true);
     if (state.publik) { syncEl.textContent = syncAwal.replace(/ · memperbarui…$/, ""); if (!senyap) toast("Gagal memperbarui data, menampilkan data terakhir.", true); }
     else {
       toast("Data belum dapat dimuat. Silakan tekan Coba lagi.", true);
@@ -5057,12 +5128,12 @@ function init() {
      1 Januari), bulan berjalan di dalamnya. */
   /* Angka bulan terakhir yang diketahui tampil seketika dari cache,
      sebelum data segar tiba dari server. */
-  if (!DEMO) { muatCacheRingkasan(false); muatCacheKategori(); }
+  if (!DEMO) { muatCacheRingkasan(false); muatCacheKategori(); terapkanSnapshotAwal(); muatCacheAgenda(); }
   isiPemilihTahun();
   isiDropdownBulan();
   $("#riwayatBulan").value = bulanBawaanTahun(state.tahunTerpilih);
   $("#distribusiBulan").value = bulanBawaanTahun(state.tahunTerpilih);
-  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaCols(); renderStatistikTahun(); renderRekapPublik(); renderStatistikKategori();
+  renderQuick(); renderCalendar(); renderGaleri(); renderAgendaSemua(); renderStatistikTahun(); renderRekapPublik(); renderStatistikKategori(); renderPengumumanPublik();
   const selKategoriRiwayat = $("#riwayatKategori");
   if (selKategoriRiwayat) selKategoriRiwayat.innerHTML = opsiKategoriHtml(state.riwayatKategori);
   pasangNotifikasi();
@@ -5189,7 +5260,7 @@ function init() {
   }
   pasangWorkspace();
   loadPublik();
-  setTimeout(() => loadAgenda(false), 2500); /* API agenda terpisah: tidak berebut eksekusi backend surat */
+  loadAgenda(false); /* API agenda terpisah: sejajar, cache tampil dulu */
   if (state.token && state.role) showDashboard();
 }
 document.addEventListener("DOMContentLoaded", init);

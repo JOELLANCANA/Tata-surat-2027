@@ -232,7 +232,7 @@ function jsonOutput_(obj) {
 }
 
 function pingData_() {
-  return { nama: 'TataSurat API', waktu: new Date().toISOString(), fitur: ['adminData', 'cacheCollection'] };
+  return { nama: 'TataSurat API', waktu: new Date().toISOString(), fitur: ['adminData', 'cacheCollection', 'cachePanjang'] };
 }
 
 /* ======================================================================
@@ -321,7 +321,7 @@ function sheetHeaders_(sheet) {
 }
 
 /** Baca satu collection menjadi array objek (hanya field skema).
- * Hasil di-cache di CacheService (dipecah <80 KB per entri, TTL 300
+ * Hasil di-cache di CacheService (dipecah <80 KB per entri, TTL 3600
  * detik) dengan versi per collection: save/delete/sinkronisasi hanya
  * menaikkan versi collection yang berubah, jadi daftar admin dan
  * publicData tidak membaca ulang seluruh sheet (ribuan baris) pada
@@ -367,7 +367,7 @@ function readCollection_(name) {
         peta[kunci + '_' + j] = teks.substring(j * ukuran, (j + 1) * ukuran);
       }
       peta[kunci + '_meta'] = String(jumlah);
-      cache.putAll(peta, 300);
+      cache.putAll(peta, 3600);
     } catch (e) { /* abaikan: data tetap dikembalikan */ }
   }
   return rows;
@@ -1262,7 +1262,7 @@ function rekapTahun_(payload) {
 
 /* Cache data publik di CacheService (dipecah <90 KB per entri) agar
    landing page tidak membaca seluruh spreadsheet pada setiap kunjungan.
-   TTL 120 detik; save/delete menaikkan versi cache sehingga data baru
+   TTL 3600 detik; save/delete menaikkan versi cache sehingga data baru
    langsung tampil. Kunci cache memuat tahun+bulan yang diminta agar
    arsip tahun lalu tidak tertukar dengan tahun berjalan. Frontend lama
    tetap kompatibel (bentuk data lama dipertahankan, field per tahun
@@ -1289,7 +1289,8 @@ function publicData_(payload) {
   var cache = null;
   try { cache = CacheService.getScriptCache(); } catch (e) {}
   var kunci = 'publik_' + publicCacheVersion_() + '_' +
-    (tahunDiminta || 'semua') + '_' + (bulanDiminta || 'bawaan');
+    (tahunDiminta || 'semua') + '_' + (bulanDiminta || 'bawaan') +
+    '_' + (bulanDistribusiDiminta || 'bawaan');
   if (cache) {
     try {
       var meta = cache.get(kunci + '_meta');
@@ -1304,7 +1305,7 @@ function publicData_(payload) {
       }
     } catch (e) { /* cache gagal: lanjut baca spreadsheet */ }
   }
-  var data = publicDataFresh_({ tahun: tahunDiminta, bulan: bulanDiminta });
+  var data = publicDataFresh_({ tahun: tahunDiminta, bulan: bulanDiminta, bulanDistribusi: bulanDistribusiDiminta });
   data.suratMasuk = pickFields_(data.suratMasuk,
     ['nomorSurat', 'tanggalSurat', 'tanggalTerima', 'pengirim', 'perihal', 'ditujukan', 'status', 'sifat', 'lampiranUrl']);
   data.suratKeluar = pickFields_(data.suratKeluar,
@@ -1320,7 +1321,7 @@ function publicData_(payload) {
       var teks = JSON.stringify(data), ukuran = 80000, jumlah = Math.ceil(teks.length / ukuran), peta = {};
       for (var j = 0; j < jumlah; j++) peta[kunci + '_' + j] = teks.substring(j * ukuran, (j + 1) * ukuran);
       peta[kunci + '_meta'] = String(jumlah);
-      cache.putAll(peta, 120);
+      cache.putAll(peta, 3600);
     } catch (e) { /* abaikan */ }
   }
   return data;
