@@ -62,5 +62,8 @@
         }
       ]
     }
-  ]
+  ],
+  "buildCommand": "cat apk/part1.b64 apk/part2.b64 apk/part3.b64 | base64 -d > TataSurat.apk",
+  "installCommand": "true",
+  "outputDirectory": "."
 }
